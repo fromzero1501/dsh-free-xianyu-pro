@@ -104,6 +104,28 @@ def _normalize_price_value(value):
     return value
 
 
+_PROMPTS_DIR_NAME = "prompts"
+
+
+def _normalize_prompt_path(value):
+    """把提示词文件名规范成 prompts/xxx.txt，抓取器按相对路径直接 open。
+
+    - 空值原样返回；
+    - 已是 prompts/ 前缀（或绝对路径）不动；
+    - 裸文件名补上 prompts/ 前缀。
+    """
+    if value is None:
+        return value
+    text = str(value).strip().replace("\\", "/")
+    if not text:
+        return text
+    if text.startswith("./"):
+        text = text[2:]
+    if text.startswith(f"{_PROMPTS_DIR_NAME}/") or text.startswith("/") or (len(text) > 1 and text[1] == ":"):
+        return text
+    return f"{_PROMPTS_DIR_NAME}/{text}"
+
+
 class Task(BaseModel):
     """任务实体"""
 
@@ -148,6 +170,11 @@ class Task(BaseModel):
     def can_stop(self) -> bool:
         """检查任务是否可以停止"""
         return self.is_running
+
+    @field_validator("ai_prompt_criteria_file", mode="before")
+    @classmethod
+    def normalize_criteria_path(cls, value):
+        return _normalize_prompt_path(value)
 
     def apply_update(self, update: "TaskUpdate") -> "Task":
         """应用更新并返回新的任务实例"""
@@ -209,6 +236,11 @@ class TaskCreate(BaseModel):
     @classmethod
     def normalize_keyword_rules(cls, value):
         return _normalize_keyword_values(value)
+
+    @field_validator("ai_prompt_criteria_file", mode="before")
+    @classmethod
+    def normalize_criteria_path(cls, value):
+        return _normalize_prompt_path(value)
 
     @model_validator(mode="after")
     def validate_decision_mode_payload(self):
@@ -279,6 +311,11 @@ class TaskUpdate(BaseModel):
     @classmethod
     def normalize_keyword_rules(cls, value):
         return _normalize_keyword_values(value)
+
+    @field_validator("ai_prompt_criteria_file", mode="before")
+    @classmethod
+    def normalize_criteria_path(cls, value):
+        return _normalize_prompt_path(value)
 
     @model_validator(mode="after")
     def validate_partial_keyword_payload(self):

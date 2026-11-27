@@ -1,6 +1,6 @@
 {
   "name": "dsh-free-xianyu-pro",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "type": "module",
   "description": "Free Xianyu monitor Pro for DeepSeek Harness: ships the ai-goofish-monitor sources, provisions its own Python runtime, adds goofish_* agent tools, a sidebar panel and the full Vue console (requirement interview + AI parameter tuning), with AI analysis served by dsh-our-free-model free lanes.",
   "keywords": [

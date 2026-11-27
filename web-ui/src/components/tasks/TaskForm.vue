@@ -39,15 +39,29 @@ const cronMode = ref<'preset' | 'custom'>('preset')
 const promptOptions = ref<PromptMeta[]>([])
 const isLoadingPrompts = ref(false)
 
+const PROMPTS_DIR = 'prompts/'
+
+// 抓取器按相对路径直接 open，提交给后端的必须是 prompts/xxx.txt
+function promptPath(filename: string): string {
+  const name = String(filename || '').trim().replace(/\\/g, '/')
+  if (!name) return ''
+  if (name.startsWith(PROMPTS_DIR) || name.startsWith('/') || /^[A-Za-z]:/.test(name)) return name
+  return `${PROMPTS_DIR}${name}`
+}
+
 async function loadPromptOptions() {
   isLoadingPrompts.value = true
   try {
     promptOptions.value = await listPromptMeta(true)
-    const current = String(form.value.ai_prompt_criteria_file || '')
-    const exists = promptOptions.value.some((item) => item.filename === current)
-    if (!exists) {
+    const current = promptPath(form.value.ai_prompt_criteria_file)
+    const exists = promptOptions.value.some((item) => promptPath(item.filename) === current)
+    if (exists) {
+      form.value.ai_prompt_criteria_file = current
+    } else {
       // 默认选中最近生成的那份提示词，避免"什么都没选就提交"
-      form.value.ai_prompt_criteria_file = promptOptions.value[0]?.filename || ''
+      form.value.ai_prompt_criteria_file = promptOptions.value[0]
+        ? promptPath(promptOptions.value[0].filename)
+        : ''
     }
   } catch {
     promptOptions.value = []
@@ -317,7 +331,7 @@ function handleSubmit() {
               <SelectValue :placeholder="isLoadingPrompts ? t('tasks.form.promptLoading') : t('tasks.form.promptPlaceholder')" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem v-for="item in promptOptions" :key="item.filename" :value="item.filename">
+              <SelectItem v-for="item in promptOptions" :key="item.filename" :value="promptPath(item.filename)">
                 {{ item.filename }}
               </SelectItem>
             </SelectContent>
