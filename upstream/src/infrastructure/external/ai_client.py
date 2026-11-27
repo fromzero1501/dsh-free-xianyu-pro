@@ -23,14 +23,18 @@ from src.services.ai_request_compat import (
     create_ai_response_async,
     is_chat_completions_api_unsupported_error,
     is_json_output_unsupported_error,
+    is_max_tokens_unsupported_error,
     is_responses_api_unsupported_error,
     is_temperature_unsupported_error,
     remove_temperature_param,
 )
 from src.services.ai_response_parser import (
+    AIResponseTruncatedError,
     EmptyAIResponseError,
     extract_ai_response_content,
+    is_truncated_response,
     parse_ai_response_json,
+    response_finish_reason,
 )
 
 
@@ -228,6 +232,8 @@ class AIClient:
         use_temperature = True
         use_reasoning = True
         max_attempts = 4
+        # 预算被网关拒收（超过模型上限）时逐次减半，避免 128K 默认值在别家网关上直接 400
+        budget_override: Optional[int] = None
 
         for attempt in range(max_attempts):
             if attempt > 0:
@@ -236,6 +242,11 @@ class AIClient:
                 stage_options = {
                     "temperature": temperature,
                     "max_output_tokens": max_output_tokens,
+                }
+            if budget_override is not None:
+                stage_options = {
+                    "temperature": stage_options["temperature"],
+                    "max_output_tokens": budget_override,
                 }
             request_params = build_ai_request_params(
                 api_mode,
@@ -260,7 +271,18 @@ class AIClient:
                     api_mode,
                     request_params,
                 )
+                if is_truncated_response(response):
+                    budget = stage_options["max_output_tokens"]
+                    raise AIResponseTruncatedError(
+                        "模型输出在 "
+                        f"{budget} token 预算处被截断"
+                        f"（finish_reason={response_finish_reason(response) or 'length'}），"
+                        "本次结果不完整。请调大「最大输出 Token」后重试。"
+                    )
                 return extract_ai_response_content(response)
+            except AIResponseTruncatedError:
+                # 预算已经用到上限，重试没有意义，直接把原因交给上层
+                raise
             except EmptyAIResponseError as exc:
                 if attempt < max_attempts - 1:
                     print(
@@ -296,6 +318,14 @@ class AIClient:
                     use_reasoning = False
                     changed = True
                     print("当前模型不支持思维等级参数，正在自动重试并移除该参数")
+                if budget_override is None and is_max_tokens_unsupported_error(exc):
+                    requested = int(stage_options["max_output_tokens"])
+                    budget_override = max(2048, requested // 2)
+                    changed = True
+                    print(
+                        "当前网关不接受 "
+                        f"{requested} token 的输出预算，正在改用 {budget_override} token 重试"
+                    )
                 if changed and attempt < max_attempts - 1:
                     continue
                 raise

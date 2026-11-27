@@ -1,1 +1,0 @@
-import{d as o,c as r,C as t,f as n,a0 as c,I as l,o as p}from"./index-CLtW_uP4.js";const d=o({__name:"CardFooter",props:{class:{}},setup(s){const e=s;return(a,m)=>(p(),r("div",{class:t(n(c)("flex items-center p-6 pt-0",e.class))},[l(a.$slots,"default")],2))}});export{d as _};

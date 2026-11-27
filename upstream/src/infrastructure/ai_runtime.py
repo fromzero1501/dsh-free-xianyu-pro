@@ -27,10 +27,12 @@ STAGE_RETRY = "retry"
 
 STAGES = (STAGE_CRITERIA, STAGE_ANALYSIS, STAGE_RETRY)
 
+# 默认给足输出预算：思考型模型的思考 token 与正文共用这一份预算，
+# 预算偏小会把正文截断（finish_reason=length）。128K = 131072。
 DEFAULT_MAX_OUTPUT_TOKENS: Dict[str, int] = {
-    STAGE_CRITERIA: 8192,
-    STAGE_ANALYSIS: 4000,
-    STAGE_RETRY: 4000,
+    STAGE_CRITERIA: 131072,
+    STAGE_ANALYSIS: 131072,
+    STAGE_RETRY: 131072,
 }
 
 DEFAULT_TEMPERATURE: Dict[str, float] = {

@@ -43,3 +43,5 @@ class TaskGenerationJob(BaseModel):
     updated_at: str = ""
     # 幂等键：同一请求在作业未结束时复用同一个作业
     request_key: Optional[str] = None
+    # prompt 类作业所属的沟通会话（用于历史列表显示“生成中”）
+    session_id: Optional[str] = None

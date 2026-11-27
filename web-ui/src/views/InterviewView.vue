@@ -1,16 +1,33 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { Check, Copy, MessageSquareMore, RefreshCw, Sparkles, Trash2 } from 'lucide-vue-next'
+import {
+  Check,
+  Copy,
+  Loader2,
+  MessageSquareMore,
+  Plus,
+  RefreshCw,
+  Save,
+  Settings2,
+  Sparkles,
+  Trash2,
+} from 'lucide-vue-next'
 import {
   answerInterview,
+  createInterviewPreset,
   deleteInterview,
+  deleteInterviewPreset,
   finalizeInterview,
   generateInterviewPrompt,
+  getInterviewPromptJob,
   getInterviewSession,
+  listInterviewPresets,
   listInterviewSessions,
   startInterview,
+  updateInterviewPreset,
+  type InterviewPreset,
   type InterviewSession,
   type InterviewSummary,
 } from '@/api/interview'
@@ -24,12 +41,22 @@ import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogScrollContent,
+} from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast'
 
 const { t } = useI18n()
 const router = useRouter()
 
 const sessions = ref<InterviewSummary[]>([])
+const presets = ref<InterviewPreset[]>([])
 const session = ref<InterviewSession | null>(null)
 const description = ref('')
 const category = ref('')
@@ -45,6 +72,18 @@ const isGeneratingPrompt = ref(false)
 const isLoadingSessions = ref(false)
 const copied = ref(false)
 const libraryRef = ref<InstanceType<typeof PromptLibrary> | null>(null)
+
+const presetDialogOpen = ref(false)
+const manageDialogOpen = ref(false)
+const editingPresetId = ref('')
+const presetTitle = ref('')
+const presetDescription = ref('')
+const presetCategory = ref('')
+const presetRounds = ref('4')
+const isSavingPreset = ref(false)
+
+const nowMs = ref(Date.now())
+let ticker: number | undefined
 
 const {
   activeJob,
@@ -69,6 +108,26 @@ function notifyError(title: string, description?: string) {
   toast({ title, description, variant: 'destructive' })
 }
 
+function parseTime(value?: string | null) {
+  if (!value) return 0
+  const ms = Date.parse(value)
+  return Number.isNaN(ms) ? 0 : ms
+}
+
+function formatElapsed(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return ''
+  if (seconds < 60) return `${seconds.toFixed(0)}s`
+  const minutes = Math.floor(seconds / 60)
+  const rest = Math.floor(seconds % 60)
+  return `${minutes}m ${String(rest).padStart(2, '0')}s`
+}
+
+function activeElapsed(item: InterviewSummary) {
+  const started = parseTime(item.active_job?.created_at)
+  if (!started) return ''
+  return formatElapsed((nowMs.value - started) / 1000)
+}
+
 async function loadSessions() {
   isLoadingSessions.value = true
   try {
@@ -77,6 +136,14 @@ async function loadSessions() {
     notifyError(t('interview.loadFailed'), (error as Error).message)
   } finally {
     isLoadingSessions.value = false
+  }
+}
+
+async function loadPresets() {
+  try {
+    presets.value = await listInterviewPresets()
+  } catch (error) {
+    notifyError(t('interview.presets.loadFailed'), (error as Error).message)
   }
 }
 
@@ -91,8 +158,66 @@ async function openSession(id: string) {
     const detail = await getInterviewSession(id)
     applySession(detail)
     clearCopied()
+    if (detail.active_job?.job_id) {
+      const job = await getInterviewPromptJob(detail.active_job.job_id)
+      beginPolling(job, 'prompt')
+    }
   } catch (error) {
     notifyError(t('interview.openFailed'), (error as Error).message)
+  }
+}
+
+function applyPreset(preset: InterviewPreset) {
+  description.value = preset.description
+  category.value = preset.category || ''
+  if (preset.max_rounds) maxRounds.value = String(preset.max_rounds)
+}
+
+function openPresetDialog(preset?: InterviewPreset) {
+  editingPresetId.value = preset?.id || ''
+  presetTitle.value = preset?.title || ''
+  presetDescription.value = preset?.description || description.value
+  presetCategory.value = preset?.category || category.value
+  presetRounds.value = String(preset?.max_rounds || Number(maxRounds.value) || 4)
+  presetDialogOpen.value = true
+}
+
+async function handleSavePreset() {
+  if (!presetDescription.value.trim()) {
+    notifyError(t('interview.needDescription'))
+    return
+  }
+  isSavingPreset.value = true
+  const payload = {
+    title: presetTitle.value.trim() || null,
+    description: presetDescription.value.trim(),
+    category: presetCategory.value.trim() || null,
+    max_rounds: Number(presetRounds.value) || null,
+  }
+  try {
+    if (editingPresetId.value) {
+      await updateInterviewPreset(editingPresetId.value, payload)
+      toast({ title: t('interview.presets.updated') })
+    } else {
+      await createInterviewPreset(payload)
+      toast({ title: t('interview.presets.created') })
+    }
+    presetDialogOpen.value = false
+    await loadPresets()
+  } catch (error) {
+    notifyError(t('interview.presets.saveFailed'), (error as Error).message)
+  } finally {
+    isSavingPreset.value = false
+  }
+}
+
+async function handleDeletePreset(id: string) {
+  try {
+    await deleteInterviewPreset(id)
+    if (editingPresetId.value === id) editingPresetId.value = ''
+    await loadPresets()
+  } catch (error) {
+    notifyError(t('interview.presets.deleteFailed'), (error as Error).message)
   }
 }
 
@@ -190,6 +315,7 @@ async function handleGeneratePrompt() {
   try {
     const result = await generateInterviewPrompt(session.value.id, docName.value.trim() || undefined)
     beginPolling(result.job, 'prompt')
+    await loadSessions()
   } catch (error) {
     notifyError(t('interview.promptFailed'), (error as Error).message)
   } finally {
@@ -212,11 +338,13 @@ watch(
         title: t('interview.promptGenerated'),
         description: generatedFile.value ? t('interview.promptFileIs', { file: generatedFile.value }) : undefined,
       })
-      void libraryRef.value?.reload(true)
+      void libraryRef.value?.reload()
+      void loadSessions()
       return
     }
     if (status === 'failed') {
       notifyError(t('interview.promptFailed'), promptJob.value?.error || promptJob.value?.message)
+      void loadSessions()
     }
   }
 )
@@ -227,8 +355,16 @@ watch(pollingError, (error) => {
 })
 
 onMounted(() => {
+  ticker = window.setInterval(() => {
+    nowMs.value = Date.now()
+  }, 1000)
   void loadSessions()
+  void loadPresets()
   ensureRestored()
+})
+
+onUnmounted(() => {
+  if (ticker) window.clearInterval(ticker)
 })
 </script>
 
@@ -239,7 +375,7 @@ onMounted(() => {
       <p class="mt-2 text-sm text-gray-500">{{ t('interview.description') }}</p>
     </div>
 
-    <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div class="space-y-6">
         <!-- 需求输入 -->
         <Card>
@@ -251,6 +387,40 @@ onMounted(() => {
             <CardDescription>{{ t('interview.startDescription') }}</CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
+            <div class="grid gap-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <Label>{{ t('interview.presets.label') }}</Label>
+                <div class="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    :disabled="!description.trim()"
+                    @click="openPresetDialog()"
+                  >
+                    <Save class="mr-1 h-4 w-4" />
+                    {{ t('interview.presets.saveAs') }}
+                  </Button>
+                  <Button variant="ghost" size="sm" @click="manageDialogOpen = true">
+                    <Settings2 class="mr-1 h-4 w-4" />
+                    {{ t('interview.presets.manage') }}
+                  </Button>
+                </div>
+              </div>
+              <div v-if="presets.length" class="flex flex-wrap gap-2">
+                <button
+                  v-for="preset in presets"
+                  :key="preset.id"
+                  type="button"
+                  class="max-w-full truncate rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600 transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
+                  :title="preset.description"
+                  @click="applyPreset(preset)"
+                >
+                  {{ preset.title }}
+                </button>
+              </div>
+              <p v-else class="text-xs text-gray-500">{{ t('interview.presets.emptyHint') }}</p>
+            </div>
+
             <div class="grid gap-2">
               <Label>{{ t('interview.descriptionLabel') }}</Label>
               <Textarea
@@ -399,45 +569,144 @@ onMounted(() => {
             </div>
           </CardContent>
         </Card>
-
-        <!-- 提示词库 -->
-        <PromptLibrary ref="libraryRef" />
       </div>
 
-      <!-- 历史会话 -->
-      <Card class="h-fit">
-        <CardHeader>
-          <CardTitle class="flex items-center justify-between gap-2">
-            <span>{{ t('interview.historyTitle') }}</span>
-            <Button variant="ghost" size="sm" :disabled="isLoadingSessions" @click="loadSessions">
-              <RefreshCw class="h-4 w-4" :class="isLoadingSessions ? 'animate-spin' : ''" />
-            </Button>
-          </CardTitle>
-          <CardDescription>{{ t('interview.historyDescription') }}</CardDescription>
-        </CardHeader>
-        <CardContent class="space-y-2">
-          <p v-if="!sessions.length" class="py-6 text-center text-sm text-gray-500">
-            {{ t('interview.historyEmpty') }}
+      <!-- 右栏：历史沟通 + 提示词库 -->
+      <div class="space-y-4">
+        <Card class="h-fit">
+          <CardHeader>
+            <CardTitle class="flex items-center justify-between gap-2">
+              <span>{{ t('interview.historyTitle') }}</span>
+              <Button variant="ghost" size="sm" :disabled="isLoadingSessions" @click="loadSessions">
+                <RefreshCw class="h-4 w-4" :class="isLoadingSessions ? 'animate-spin' : ''" />
+              </Button>
+            </CardTitle>
+            <CardDescription>{{ t('interview.historyDescription') }}</CardDescription>
+          </CardHeader>
+          <CardContent class="space-y-2">
+            <p v-if="!sessions.length" class="py-6 text-center text-sm text-gray-500">
+              {{ t('interview.historyEmpty') }}
+            </p>
+            <div
+              v-for="item in sessions"
+              :key="item.id"
+              class="group flex items-start gap-2 rounded-xl border px-3 py-2 transition-colors"
+              :class="session?.id === item.id ? 'border-primary/40 bg-primary/5' : 'border-slate-200 hover:bg-slate-50'"
+            >
+              <button type="button" class="min-w-0 flex-1 text-left" @click="openSession(item.id)">
+                <p class="truncate text-sm font-medium text-slate-800">{{ item.topic }}</p>
+                <p class="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                  <span>{{ item.state === 'ready' ? t('interview.stateReady') : t('interview.stateAsking') }}</span>
+                  <span>{{ t('interview.roundsUsed', { rounds: item.rounds }) }}</span>
+                </p>
+                <p
+                  v-if="item.active_job"
+                  class="mt-1 flex items-center gap-1 text-xs font-medium text-primary"
+                >
+                  <Loader2 class="h-3 w-3 animate-spin" />
+                  <span>{{ t('interview.historyGenerating') }}</span>
+                  <span v-if="activeElapsed(item)" class="text-slate-400">{{ activeElapsed(item) }}</span>
+                </p>
+              </button>
+              <Button variant="ghost" size="sm" class="text-slate-400 hover:text-red-500" @click="handleDelete(item.id)">
+                <Trash2 class="h-4 w-4" />
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <PromptLibrary ref="libraryRef" />
+      </div>
+    </div>
+
+    <!-- 存为 / 编辑预制 -->
+    <Dialog v-model:open="presetDialogOpen">
+      <DialogContent class="sm:max-w-[640px]">
+        <DialogHeader>
+          <DialogTitle>
+            {{ editingPresetId ? t('interview.presets.editTitle') : t('interview.presets.newTitle') }}
+          </DialogTitle>
+          <DialogDescription>{{ t('interview.presets.dialogHint') }}</DialogDescription>
+        </DialogHeader>
+        <div class="space-y-3">
+          <div class="grid gap-2">
+            <Label>{{ t('interview.presets.titleLabel') }}</Label>
+            <Input v-model="presetTitle" :placeholder="t('interview.presets.titlePlaceholder')" />
+          </div>
+          <div class="grid gap-2">
+            <Label>{{ t('interview.descriptionLabel') }}</Label>
+            <Textarea v-model="presetDescription" class="min-h-[140px]" />
+          </div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="grid gap-2">
+              <Label>{{ t('interview.categoryLabel') }}</Label>
+              <Input v-model="presetCategory" :placeholder="t('interview.categoryPlaceholder')" />
+            </div>
+            <div class="grid gap-2">
+              <Label>{{ t('interview.roundsLabel') }}</Label>
+              <Select v-model="presetRounds">
+                <SelectTrigger>
+                  <SelectValue :placeholder="t('interview.roundsLabel')" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="value in ['2', '3', '4', '5', '6']" :key="value" :value="value">
+                    {{ value }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        </div>
+        <DialogFooter class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" @click="presetDialogOpen = false">{{ t('common.cancel') }}</Button>
+          <Button :disabled="isSavingPreset" @click="handleSavePreset">
+            {{ isSavingPreset ? t('common.saving') : t('interview.presets.save') }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <!-- 管理预制 -->
+    <Dialog v-model:open="manageDialogOpen">
+      <DialogScrollContent class="sm:max-w-[720px]">
+        <DialogHeader>
+          <DialogTitle>{{ t('interview.presets.manageTitle') }}</DialogTitle>
+          <DialogDescription>{{ t('interview.presets.manageHint') }}</DialogDescription>
+        </DialogHeader>
+        <div class="space-y-2">
+          <p v-if="!presets.length" class="py-6 text-center text-sm text-gray-500">
+            {{ t('interview.presets.empty') }}
           </p>
           <div
-            v-for="item in sessions"
-            :key="item.id"
-            class="group flex items-start gap-2 rounded-xl border px-3 py-2 transition-colors"
-            :class="session?.id === item.id ? 'border-primary/40 bg-primary/5' : 'border-slate-200 hover:bg-slate-50'"
+            v-for="preset in presets"
+            :key="preset.id"
+            class="flex items-start gap-2 rounded-xl border border-slate-200 px-3 py-2"
           >
-            <button type="button" class="min-w-0 flex-1 text-left" @click="openSession(item.id)">
-              <p class="truncate text-sm font-medium text-slate-800">{{ item.topic }}</p>
-              <p class="mt-1 flex items-center gap-2 text-xs text-slate-400">
-                <span>{{ item.state === 'ready' ? t('interview.stateReady') : t('interview.stateAsking') }}</span>
-                <span>{{ t('interview.roundsUsed', { rounds: item.rounds }) }}</span>
-              </p>
-            </button>
-            <Button variant="ghost" size="sm" class="text-slate-400 hover:text-red-500" @click="handleDelete(item.id)">
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-sm font-medium text-slate-800">{{ preset.title }}</p>
+              <p class="mt-1 line-clamp-2 text-xs text-slate-500">{{ preset.description }}</p>
+            </div>
+            <Button variant="ghost" size="sm" @click="openPresetDialog(preset)">
+              {{ t('interview.presets.edit') }}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="text-slate-400 hover:text-red-500"
+              @click="handleDeletePreset(preset.id)"
+            >
               <Trash2 class="h-4 w-4" />
             </Button>
           </div>
-        </CardContent>
-      </Card>
-    </div>
+        </div>
+        <DialogFooter class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" @click="manageDialogOpen = false">{{ t('common.close') }}</Button>
+          <Button @click="openPresetDialog()">
+            <Plus class="mr-1 h-4 w-4" />
+            {{ t('interview.presets.newTitle') }}
+          </Button>
+        </DialogFooter>
+      </DialogScrollContent>
+    </Dialog>
   </div>
 </template>

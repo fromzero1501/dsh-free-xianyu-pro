@@ -33,6 +33,16 @@ UNSUPPORTED_TEMPERATURE_MARKERS = (
     "temperature",
     "sampling temperature",
 )
+# 网关/模型不接受过大的输出预算（默认 128K，别家上限可能只有几千）
+MAX_TOKENS_UNSUPPORTED_MARKERS = (
+    "max_tokens",
+    "max_output_tokens",
+    "max completion tokens",
+    "maximum context length",
+    "too large",
+    "exceeds",
+    "out of range",
+)
 
 
 def build_responses_input(messages: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -173,6 +183,12 @@ def remove_temperature_param(request_params: Dict[str, Any]) -> Dict[str, Any]:
     next_params = dict(request_params)
     next_params.pop("temperature", None)
     return next_params
+
+
+def is_max_tokens_unsupported_error(error: Exception) -> bool:
+    """预算过大被网关拒收（超过模型上限）时返回 True，用于自动减半重试。"""
+    message = str(error).lower()
+    return any(marker in message for marker in MAX_TOKENS_UNSUPPORTED_MARKERS)
 
 
 def _is_api_unsupported_error(

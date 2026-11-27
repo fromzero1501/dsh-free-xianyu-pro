@@ -9,6 +9,30 @@ class EmptyAIResponseError(ValueError):
     """AI 返回了空内容。"""
 
 
+class AIResponseTruncatedError(RuntimeError):
+    """模型输出撞上 token 预算被截断（finish_reason=length）。"""
+
+
+TRUNCATED_FINISH_REASONS = ("length", "max_tokens")
+
+
+def response_finish_reason(response: Any) -> str:
+    """取出响应的结束原因（chat completions / responses 两种形态）。"""
+    if response is None:
+        return ""
+    choices = getattr(response, "choices", None)
+    if choices:
+        return str(getattr(choices[0], "finish_reason", "") or "")
+    return str(getattr(response, "stop_reason", "") or "")
+
+
+def is_truncated_response(response: Any) -> bool:
+    reason = response_finish_reason(response)
+    if reason in TRUNCATED_FINISH_REASONS:
+        return True
+    return str(getattr(response, "status", "") or "") == "incomplete"
+
+
 def extract_ai_response_content(response: Any) -> str:
     """从不同形态的 AI 响应中提取文本内容。"""
     if response is None:

@@ -164,6 +164,7 @@ async def create_prompt_job(session_id: str, doc_name: Optional[str] = None) -> 
         kind="prompt",
         step_specs=PROMPT_STEPS,
         request_key=request_key,
+        session_id=session_id,
     )
     service.track(_run_prompt_job(job.job_id, session_id, doc_name))
     return job, True

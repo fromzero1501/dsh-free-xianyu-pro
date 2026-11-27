@@ -42,6 +42,7 @@ class TaskGenerationService:
         kind: str = "task",
         step_specs: Optional[Sequence[Tuple[str, str]]] = None,
         request_key: Optional[str] = None,
+        session_id: Optional[str] = None,
     ) -> TaskGenerationJob:
         specs = tuple(step_specs) if step_specs is not None else self._step_specs
         now = _now()
@@ -56,6 +57,7 @@ class TaskGenerationService:
             created_at=now,
             updated_at=now,
             request_key=request_key,
+            session_id=session_id,
         )
         with self._lock:
             self._jobs[job.job_id] = job
@@ -71,11 +73,24 @@ class TaskGenerationService:
                     return deepcopy(job)
         return None
 
+    def active_for_session(self, session_id: str) -> Optional[TaskGenerationJob]:
+        """某沟通会话当前仍在跑的 prompt 作业。"""
+        if not session_id:
+            return None
+        with self._lock:
+            for job in self._jobs.values():
+                if job.session_id != session_id:
+                    continue
+                if job.status in ("queued", "running"):
+                    return deepcopy(job)
+        return None
+
     async def list_jobs(
         self,
         *,
         active_only: bool = False,
         kind: Optional[str] = None,
+        session_id: Optional[str] = None,
         limit: int = 20,
     ) -> List[TaskGenerationJob]:
         with self._lock:
@@ -84,6 +99,7 @@ class TaskGenerationService:
                 for job in self._jobs.values()
                 if (not active_only or job.status in ("queued", "running"))
                 and (kind is None or job.kind == kind)
+                and (session_id is None or job.session_id == session_id)
             ]
         jobs.sort(key=lambda item: item.created_at, reverse=True)
         return jobs[:limit]
