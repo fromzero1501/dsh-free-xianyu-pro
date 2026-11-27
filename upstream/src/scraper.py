@@ -59,6 +59,7 @@ from src.services.price_history_service import (
 )
 from src.services.result_storage_service import load_processed_link_keys
 from src.services.seller_profile_cache import SellerProfileCache
+from src.services.title_relevance import is_relevant_title, title_filter_enabled
 from src.services.search_pagination import (
     advance_search_page,
     is_search_results_response,
@@ -598,6 +599,7 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
 
     async def _run_scrape_attempt(state_file: str, proxy_server: Optional[str]) -> int:
         processed_item_count = 0
+        filtered_item_count = 0
         stop_scraping = False
 
         if not os.path.exists(state_file):
@@ -1015,6 +1017,16 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                             stop_scraping = True
                             break
 
+                        title_text = str(item_data.get("商品标题") or "")
+                        if title_filter_enabled():
+                            relevant, reason = is_relevant_title(title_text, keyword)
+                            if not relevant:
+                                filtered_item_count += 1
+                                log_time(
+                                    f"[相关性过滤] 丢弃无关商品：{title_text[:24]}（{reason}）"
+                                )
+                                continue
+
                         unique_key = get_link_unique_key(item_data["商品链接"])
                         if unique_key in processed_links:
                             log_time(
@@ -1222,6 +1234,10 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                     log_time("等待后台分析任务完成...")
                     await analysis_dispatcher.join()
                 log_time("任务执行完毕，浏览器将在5秒后自动关闭...")
+                if filtered_item_count:
+                    log_time(
+                        f"[相关性过滤] 本次共丢弃 {filtered_item_count} 条与关键词无关的商品。"
+                    )
                 await asyncio.sleep(5)
                 if debug_limit:
                     input("按回车键关闭浏览器...")

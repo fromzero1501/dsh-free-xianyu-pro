@@ -135,7 +135,7 @@ def _read_json_file(path: str) -> dict:
 
 def _atomic_write_json(path: str, data: dict) -> None:
     _ensure_parent_dir(path)
-    tmp = f"{path}.tmp"
+    tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2, sort_keys=True)
         f.flush()
@@ -188,7 +188,9 @@ class FailureGuard:
 
     def _update_task(self, task_key: str, updater) -> dict:
         _ensure_parent_dir(self.path)
-        with open(self.path, "a+", encoding="utf-8") as fh:
+        # 锁单独一个文件：Windows 上如果锁住 self.path 再 os.replace 覆盖它，
+        # 会因句柄未带 FILE_SHARE_DELETE 抛 PermissionError [WinError 5]。
+        with open(f"{self.path}.lock", "a+", encoding="utf-8") as fh:
             with _FileLock(fh):
                 fh.seek(0)
                 data = self._load()
