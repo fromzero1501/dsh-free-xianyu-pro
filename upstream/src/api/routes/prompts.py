@@ -96,3 +96,19 @@ async def update_prompt(
         return {"message": f"Prompt 文件 '{filepath.name}' 更新成功"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"写入文件时出错: {e}")
+
+
+@router.delete("/{filename}")
+async def delete_prompt(filename: str):
+    """删除 prompt 文件（仅 .txt，允许删系统文件，由前端提示后果）"""
+    if not filename.lower().endswith(".txt"):
+        raise HTTPException(status_code=400, detail="只能删除 .txt 文件")
+    filepath = _safe_prompt_path(filename)
+    if not filepath.is_file():
+        raise HTTPException(status_code=404, detail="Prompt 文件未找到")
+
+    try:
+        filepath.unlink()
+        return {"message": f"Prompt 文件 '{filepath.name}' 已删除"}
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"删除文件时出错: {e}")

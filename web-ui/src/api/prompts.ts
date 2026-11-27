@@ -31,3 +31,7 @@ export async function updatePrompt(filename: string, content: string): Promise<{
     body: JSON.stringify({ content }),
   })
 }
+
+export async function deletePrompt(filename: string): Promise<{ message: string }> {
+  return await http(`/api/prompts/${filename}`, { method: 'DELETE' })
+}

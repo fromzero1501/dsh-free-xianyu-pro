@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, FileText, Pencil, RefreshCw } from 'lucide-vue-next'
-import { getPromptContent, listPromptMeta, updatePrompt } from '@/api/prompts'
+import { ChevronDown, FileText, Pencil, RefreshCw, Trash2 } from 'lucide-vue-next'
+import { deletePrompt, getPromptContent, listPromptMeta, updatePrompt } from '@/api/prompts'
 import type { PromptMeta } from '@/api/prompts'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -32,6 +32,16 @@ const content = ref('')
 const isLoadingContent = ref(false)
 const isSaving = ref(false)
 
+const deleteOpen = ref(false)
+const deleteTarget = ref<PromptMeta | null>(null)
+const isDeleting = ref(false)
+
+const SYSTEM_FILES = new Set(['base_prompt.txt', 'macbook_criteria.txt'])
+
+const deleteIsSystemFile = computed(() =>
+  deleteTarget.value ? SYSTEM_FILES.has(deleteTarget.value.filename) : false,
+)
+
 const countLabel = computed(() => t('interview.library.count', { count: prompts.value.length }))
 
 function formatTime(value: string) {
@@ -59,6 +69,7 @@ async function loadPrompts() {
 }
 
 async function openEditor(filename: string) {
+  deleteOpen.value = false
   editingFile.value = filename
   content.value = ''
   editorOpen.value = true
@@ -94,6 +105,33 @@ async function handleSave() {
     })
   } finally {
     isSaving.value = false
+  }
+}
+
+function askDelete(item: PromptMeta) {
+  editorOpen.value = false
+  deleteTarget.value = item
+  deleteOpen.value = true
+}
+
+async function handleDelete() {
+  const target = deleteTarget.value
+  if (!target) return
+  isDeleting.value = true
+  try {
+    const res = await deletePrompt(target.filename)
+    toast({ title: t('interview.library.deleted'), description: res.message })
+    deleteOpen.value = false
+    deleteTarget.value = null
+    await loadPrompts()
+  } catch (e) {
+    toast({
+      title: t('interview.library.deleteFailed'),
+      description: (e as Error).message,
+      variant: 'destructive',
+    })
+  } finally {
+    isDeleting.value = false
   }
 }
 
@@ -155,6 +193,15 @@ defineExpose({ reload: loadPrompts })
           >
             <Pencil class="h-4 w-4" />
           </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="shrink-0 text-slate-400 hover:text-destructive"
+            :title="t('interview.library.delete')"
+            @click="askDelete(item)"
+          >
+            <Trash2 class="h-4 w-4" />
+          </Button>
         </div>
       </div>
     </CardContent>
@@ -176,6 +223,31 @@ defineExpose({ reload: loadPrompts })
         <Button variant="outline" @click="editorOpen = false">{{ t('common.cancel') }}</Button>
         <Button :disabled="isSaving || isLoadingContent" @click="handleSave">
           {{ isSaving ? t('common.saving') : t('settings.prompts.save') }}
+        </Button>
+      </DialogFooter>
+    </DialogScrollContent>
+  </Dialog>
+
+  <Dialog v-model:open="deleteOpen">
+    <DialogScrollContent class="sm:max-w-[520px]">
+      <DialogHeader>
+        <DialogTitle>{{ t('interview.library.deleteTitle') }}</DialogTitle>
+        <DialogDescription>{{ t('interview.library.deleteHint') }}</DialogDescription>
+      </DialogHeader>
+      <div class="space-y-3">
+        <p class="break-all rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800">
+          {{ deleteTarget?.filename }}
+        </p>
+        <p v-if="deleteIsSystemFile" class="app-alert-error" role="alert">
+          {{ t('interview.library.deleteSystemWarn') }}
+        </p>
+      </div>
+      <DialogFooter class="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" :disabled="isDeleting" @click="deleteOpen = false">
+          {{ t('common.cancel') }}
+        </Button>
+        <Button variant="destructive" :disabled="isDeleting" @click="handleDelete">
+          {{ isDeleting ? t('common.saving') : t('interview.library.deleteConfirm') }}
         </Button>
       </DialogFooter>
     </DialogScrollContent>
