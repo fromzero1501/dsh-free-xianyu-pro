@@ -174,6 +174,7 @@ function applyPreset(preset: InterviewPreset) {
 }
 
 function openPresetDialog(preset?: InterviewPreset) {
+  manageDialogOpen.value = false
   editingPresetId.value = preset?.id || ''
   presetTitle.value = preset?.title || ''
   presetDescription.value = preset?.description || description.value
