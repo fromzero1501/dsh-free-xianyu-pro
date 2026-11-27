@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Task, TaskGenerateRequest } from '@/types/task.d.ts'
 import { Input } from '@/components/ui/input'
@@ -10,6 +10,8 @@ import { toast } from '@/components/ui/toast'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import TaskRegionSelector from '@/components/tasks/TaskRegionSelector.vue'
+import { listPromptMeta } from '@/api/prompts'
+import type { PromptMeta } from '@/api/prompts'
 
 type FormMode = 'create' | 'edit'
 type EmittedData = TaskGenerateRequest | Partial<Task>
@@ -34,6 +36,29 @@ const accountStrategy = ref<'auto' | 'fixed' | 'rotate'>('auto')
 const selectedAccountStateFile = ref(AUTO_ACCOUNT_VALUE)
 const keywordRulesInput = ref('')
 const cronMode = ref<'preset' | 'custom'>('preset')
+const promptOptions = ref<PromptMeta[]>([])
+const isLoadingPrompts = ref(false)
+
+async function loadPromptOptions() {
+  isLoadingPrompts.value = true
+  try {
+    promptOptions.value = await listPromptMeta(true)
+    const current = String(form.value.ai_prompt_criteria_file || '')
+    const exists = promptOptions.value.some((item) => item.filename === current)
+    if (!exists) {
+      // 默认选中最近生成的那份提示词，避免"什么都没选就提交"
+      form.value.ai_prompt_criteria_file = promptOptions.value[0]?.filename || ''
+    }
+  } catch {
+    promptOptions.value = []
+  } finally {
+    isLoadingPrompts.value = false
+  }
+}
+
+onMounted(() => {
+  void loadPromptOptions()
+})
 
 // 常用 cron 预设选项
 const cronPresets = computed(() => [
@@ -194,10 +219,10 @@ function handleSubmit() {
   }
 
   const decisionMode = form.value.decision_mode || 'ai'
-  if (decisionMode === 'ai' && !String(form.value.description || '').trim()) {
+  if (decisionMode === 'ai' && !String(form.value.ai_prompt_criteria_file || '').trim()) {
     toast({
       title: t('tasks.form.validation.incomplete'),
-      description: t('tasks.form.validation.aiDescriptionRequired'),
+      description: t('tasks.form.validation.promptRequired'),
       variant: 'destructive',
     })
     return
@@ -249,9 +274,11 @@ function handleSubmit() {
   submitData.account_strategy = currentAccountStrategy
   submitData.analyze_images = submitData.analyze_images !== false
   submitData.keyword_rules = decisionMode === 'keyword' ? keywordRules : []
-  if (decisionMode === 'keyword' && !submitData.description) {
-    submitData.description = ''
+  if (decisionMode === 'keyword') {
+    submitData.ai_prompt_criteria_file = ''
   }
+  // 任务只认提示词文件，不再保存「详细需求」文本
+  submitData.description = ''
 
   emit('submit', submitData)
 }
@@ -283,15 +310,27 @@ function handleSubmit() {
         </div>
       </div>
       <div class="grid gap-2 sm:grid-cols-4 sm:items-center sm:gap-4">
-        <Label for="description" class="sm:text-right">{{ t('tasks.form.description') }}</Label>
+        <Label class="sm:text-right">{{ t('tasks.form.promptLabel') }}</Label>
         <div class="space-y-1 sm:col-span-3">
-          <Textarea
-            id="description"
-            v-model="form.description"
-            :placeholder="t('tasks.form.descriptionPlaceholder')"
-          />
+          <Select v-model="form.ai_prompt_criteria_file" :disabled="form.decision_mode === 'keyword' || isLoadingPrompts">
+            <SelectTrigger>
+              <SelectValue :placeholder="isLoadingPrompts ? t('tasks.form.promptLoading') : t('tasks.form.promptPlaceholder')" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="item in promptOptions" :key="item.filename" :value="item.filename">
+                {{ item.filename }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
           <p v-if="form.decision_mode === 'keyword'" class="text-xs text-gray-500">
             {{ t('tasks.form.keywordDescriptionHint') }}
+          </p>
+          <p v-else-if="!isLoadingPrompts && promptOptions.length === 0" class="text-xs text-amber-600">
+            {{ t('tasks.form.promptEmpty') }}
+            <RouterLink to="/interview" class="underline">{{ t('tasks.form.promptGoInterview') }}</RouterLink>
+          </p>
+          <p v-else class="text-xs text-gray-500">
+            {{ t('tasks.form.promptHint') }}
           </p>
         </div>
       </div>

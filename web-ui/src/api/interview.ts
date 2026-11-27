@@ -1,4 +1,5 @@
 import { http } from '@/lib/http'
+import type { TaskGenerationJob } from '@/types/task.d.ts'
 
 export interface InterviewTurn {
   role: 'assistant' | 'user'
@@ -66,4 +67,25 @@ export async function finalizeInterview(sessionId: string): Promise<InterviewSes
 
 export async function deleteInterview(sessionId: string): Promise<void> {
   await http(`/api/interview/sessions/${sessionId}`, { method: 'DELETE' })
+}
+
+export async function generateInterviewPrompt(
+  sessionId: string,
+  name?: string,
+): Promise<{ message: string; job: TaskGenerationJob }> {
+  return await http(`/api/interview/sessions/${sessionId}/prompt`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: name && name.trim() ? name.trim() : null }),
+  })
+}
+
+export async function getInterviewPromptJob(jobId: string): Promise<TaskGenerationJob> {
+  const result = await http(`/api/interview/prompt-jobs/${jobId}`)
+  return result.job
+}
+
+export async function listInterviewPromptJobs(activeOnly = false): Promise<TaskGenerationJob[]> {
+  const result = await http(`/api/interview/prompt-jobs?active=${activeOnly ? 1 : 0}`)
+  return result.jobs ?? []
 }

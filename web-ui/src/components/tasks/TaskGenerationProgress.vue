@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Badge } from '@/components/ui/badge'
 import type { TaskGenerationJob, TaskGenerationStep } from '@/types/task.d.ts'
@@ -8,6 +8,46 @@ const props = defineProps<{
   job: TaskGenerationJob
 }>()
 const { t } = useI18n()
+
+// 每 250ms 刷新一次「现在」，让计时读数真的在走，而不是等下一次轮询
+const now = ref(Date.now())
+const ticker = window.setInterval(() => {
+  now.value = Date.now()
+}, 250)
+onUnmounted(() => window.clearInterval(ticker))
+
+function parseTs(value?: string | null): number | null {
+  if (!value) return null
+  const parsed = Date.parse(value)
+  return Number.isNaN(parsed) ? null : parsed
+}
+
+function formatDuration(ms: number): string {
+  const safe = Math.max(ms, 0)
+  const seconds = safe / 1000
+  if (seconds < 60) return `${seconds.toFixed(1)}s`
+  const minutes = Math.floor(seconds / 60)
+  const rest = Math.floor(seconds % 60)
+  return `${minutes}m ${String(rest).padStart(2, '0')}s`
+}
+
+const isRunning = computed(() => props.job.status === 'running' || props.job.status === 'queued')
+
+const totalElapsed = computed(() => {
+  const started = parseTs(props.job.created_at)
+  if (started === null) return ''
+  const ended = parseTs(props.job.updated_at)
+  const reference = isRunning.value || ended === null ? now.value : ended
+  return formatDuration(reference - started)
+})
+
+function stepElapsed(step: TaskGenerationStep): string {
+  const started = parseTs(step.started_at)
+  if (started === null) return ''
+  const ended = parseTs(step.ended_at)
+  const reference = ended === null ? now.value : ended
+  return formatDuration(reference - started)
+}
 
 const statusMeta = computed(() => {
   if (props.job.status === 'completed') {
@@ -40,17 +80,22 @@ function resolveStepTextClass(step: TaskGenerationStep) {
 <template>
   <section class="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 shadow-sm">
     <div class="flex items-start justify-between gap-4">
-      <div class="space-y-1">
-        <p class="text-sm font-semibold text-slate-900">
+      <div class="min-w-0 space-y-1">
+        <p class="truncate text-sm font-semibold text-slate-900">
           {{ job.task_name }}
         </p>
         <p class="text-sm text-slate-600">
           {{ job.message }}
         </p>
       </div>
-      <Badge :variant="statusMeta.variant">
-        {{ statusMeta.label }}
-      </Badge>
+      <div class="flex shrink-0 flex-col items-end gap-1">
+        <Badge :variant="statusMeta.variant">
+          {{ statusMeta.label }}
+        </Badge>
+        <span v-if="totalElapsed" class="text-xs tabular-nums text-slate-500">
+          {{ t('tasks.generation.elapsed') }} {{ totalElapsed }}
+        </span>
+      </div>
     </div>
 
     <div class="mt-4 grid gap-3">
@@ -63,10 +108,19 @@ function resolveStepTextClass(step: TaskGenerationStep) {
           class="mt-1 h-3 w-3 shrink-0 rounded-full border-2 transition-colors"
           :class="resolveStepDotClass(step)"
         />
-        <div class="min-w-0 space-y-1">
-          <p class="text-sm font-medium" :class="resolveStepTextClass(step)">
-            {{ step.label }}
-          </p>
+        <div class="min-w-0 flex-1 space-y-1">
+          <div class="flex items-baseline justify-between gap-2">
+            <p class="text-sm font-medium" :class="resolveStepTextClass(step)">
+              {{ step.label }}
+            </p>
+            <span
+              v-if="stepElapsed(step)"
+              class="shrink-0 text-xs tabular-nums text-slate-400"
+              :class="step.status === 'running' ? 'text-amber-600' : ''"
+            >
+              {{ stepElapsed(step) }}
+            </span>
+          </div>
           <p
             v-if="step.message"
             class="text-xs"

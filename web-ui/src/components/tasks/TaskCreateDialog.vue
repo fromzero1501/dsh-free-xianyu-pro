@@ -2,9 +2,9 @@
 import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { createTaskWithAI } from '@/api/tasks'
+import { createTask, createTaskWithAI } from '@/api/tasks'
 import { useTaskGenerationJob } from '@/composables/useTaskGenerationJob'
-import type { TaskGenerateRequest } from '@/types/task.d.ts'
+import type { TaskCreateRequest, TaskGenerateRequest } from '@/types/task.d.ts'
 import { parseTaskFormDefaults } from '@/lib/taskFormQuery'
 import TaskForm from '@/components/tasks/TaskForm.vue'
 import TaskGenerationDialog from '@/components/tasks/TaskGenerationDialog.vue'
@@ -47,9 +47,24 @@ function resolveAccountPath(accountName: string) {
 }
 
 async function handleCreateTask(data: TaskGenerateRequest) {
+  if (isSubmitting.value) return
   isSubmitting.value = true
   clearJob()
+  const criteriaFile = String((data as TaskCreateRequest).ai_prompt_criteria_file || '').trim()
+  const isKeywordMode = (data.decision_mode || 'ai') === 'keyword'
   try {
+    // 已选提示词（或关键词模式）：直接建任务，不进生成作业 → 不会重复建、不用等
+    if (criteriaFile || isKeywordMode) {
+      await createTask({
+        ...(data as TaskCreateRequest),
+        ai_prompt_criteria_file: criteriaFile,
+        enabled: true,
+      })
+      emit('created')
+      toast({ title: t('tasks.toasts.created') })
+      isFormOpen.value = false
+      return
+    }
     const result = await createTaskWithAI(data)
     if (result.job) {
       isFormOpen.value = false

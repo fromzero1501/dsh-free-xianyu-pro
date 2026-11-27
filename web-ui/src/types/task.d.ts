@@ -33,17 +33,25 @@ export interface TaskGenerationStep {
   label: string;
   status: TaskGenerationStepStatus;
   message: string;
+  started_at?: string | null;
+  ended_at?: string | null;
 }
+
+export type TaskGenerationKind = 'task' | 'prompt';
 
 export interface TaskGenerationJob {
   job_id: string;
   task_name: string;
+  kind?: TaskGenerationKind;
   status: TaskGenerationStatus;
   message: string;
   current_step: string | null;
   steps: TaskGenerationStep[];
   task: Task | null;
+  result_file?: string | null;
   error: string | null;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface TaskCreateResponse {
@@ -73,4 +81,11 @@ export interface TaskGenerateRequest {
   region?: string | null;
   decision_mode?: 'ai' | 'keyword';
   keyword_rules?: string[];
+  ai_prompt_base_file?: string;
+  ai_prompt_criteria_file?: string;
+}
+
+// 直接建任务（不走 AI 生成作业）：只绑定已有的提示词文件
+export interface TaskCreateRequest extends TaskGenerateRequest {
+  enabled?: boolean;
 }

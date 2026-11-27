@@ -213,8 +213,10 @@ class TaskCreate(BaseModel):
     @model_validator(mode="after")
     def validate_decision_mode_payload(self):
         description = str(self.description or "").strip()
-        if self.decision_mode == "ai" and not description:
-            raise ValueError("AI 判断模式下，详细需求(description)不能为空。")
+        criteria_file = str(self.ai_prompt_criteria_file or "").strip()
+        # 沟通页产出的提示词可以直接绑定，这条路径不需要再填详细需求
+        if self.decision_mode == "ai" and not description and not criteria_file:
+            raise ValueError("AI 判断模式下，要么填写详细需求，要么直接选择一个提示词文件。")
         if self.decision_mode == "keyword" and not _has_keyword_rules(self.keyword_rules):
             raise ValueError("关键词判断模式下，至少需要一个关键词。")
         if self.account_strategy == "fixed" and not self.account_state_file:
@@ -284,8 +286,9 @@ class TaskUpdate(BaseModel):
             if not _has_keyword_rules(self.keyword_rules):
                 raise ValueError("关键词判断模式下，至少需要一个关键词。")
         if self.decision_mode == "ai" and self.description is not None:
-            if not str(self.description).strip():
-                raise ValueError("AI 判断模式下，详细需求(description)不能为空。")
+            criteria_file = str(self.ai_prompt_criteria_file or "").strip()
+            if not str(self.description).strip() and not criteria_file:
+                raise ValueError("AI 判断模式下，要么填写详细需求，要么直接选择一个提示词文件。")
         return self
 
 

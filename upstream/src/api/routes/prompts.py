@@ -3,6 +3,7 @@ Prompt 管理路由
 """
 import os
 import aiofiles
+from datetime import datetime
 from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -34,6 +35,37 @@ async def list_prompts():
     if not _PROMPTS_DIR.is_dir():
         return []
     return [f for f in os.listdir(_PROMPTS_DIR) if f.endswith(".txt")]
+
+
+@router.get("/meta")
+async def list_prompt_meta(criteria_only: bool = False):
+    """列出 prompt 文件的大小与更新时间，供下拉框排序显示。
+
+    必须声明在 `/{filename}` 之前，否则会被路径参数吃掉。
+    """
+    if not _PROMPTS_DIR.is_dir():
+        return []
+    items = []
+    for name in os.listdir(_PROMPTS_DIR):
+        if not name.endswith(".txt"):
+            continue
+        path = _PROMPTS_DIR / name
+        if not path.is_file():
+            continue
+        is_criteria = name.endswith("_criteria.txt")
+        if criteria_only and not is_criteria:
+            continue
+        stat = path.stat()
+        items.append(
+            {
+                "filename": name,
+                "size": stat.st_size,
+                "updated_at": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
+                "is_criteria": is_criteria,
+            }
+        )
+    items.sort(key=lambda item: item["updated_at"], reverse=True)
+    return items
 
 
 @router.get("/{filename}")

@@ -7,15 +7,16 @@ import {
   answerInterview,
   deleteInterview,
   finalizeInterview,
+  generateInterviewPrompt,
   getInterviewSession,
   listInterviewSessions,
   startInterview,
   type InterviewSession,
   type InterviewSummary,
 } from '@/api/interview'
-import { createTaskWithAI } from '@/api/tasks'
 import { useTaskGenerationJob } from '@/composables/useTaskGenerationJob'
 import TaskGenerationProgress from '@/components/tasks/TaskGenerationProgress.vue'
+import PromptLibrary from '@/components/prompts/PromptLibrary.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -35,17 +36,26 @@ const category = ref('')
 const maxRounds = ref('4')
 const answerDraft = ref('')
 const briefDraft = ref('')
-const taskName = ref('')
-const keyword = ref('')
+const docName = ref('')
+const generatedFile = ref('')
 const isStarting = ref(false)
 const isAnswering = ref(false)
 const isFinalizing = ref(false)
-const isSavingBrief = ref(false)
-const isCreatingTask = ref(false)
+const isGeneratingPrompt = ref(false)
 const isLoadingSessions = ref(false)
 const copied = ref(false)
+const libraryRef = ref<InstanceType<typeof PromptLibrary> | null>(null)
 
-const { activeJob, pollingError, beginPolling, clearJob } = useTaskGenerationJob()
+const {
+  activeJob,
+  jobKind,
+  pollingError,
+  beginPolling,
+  clearJob,
+  ensureRestored,
+} = useTaskGenerationJob()
+
+const promptJob = computed(() => (jobKind.value === 'prompt' ? activeJob.value : null))
 
 const roundHint = computed(() => {
   if (!session.value) return ''
@@ -73,9 +83,6 @@ async function loadSessions() {
 function applySession(next: InterviewSession) {
   session.value = next
   briefDraft.value = next.brief || ''
-  if (!taskName.value) {
-    taskName.value = next.topic.slice(0, 40)
-  }
 }
 
 async function openSession(id: string) {
@@ -102,8 +109,6 @@ async function handleStart() {
       category: category.value.trim() || null,
       max_rounds: Number(maxRounds.value) || 4,
     })
-    taskName.value = created.topic.slice(0, 40)
-    keyword.value = ''
     applySession(created)
     await loadSessions()
   } catch (error) {
@@ -152,8 +157,7 @@ async function handleDelete(id: string) {
     if (session.value?.id === id) {
       session.value = null
       briefDraft.value = ''
-      taskName.value = ''
-      keyword.value = ''
+      generatedFile.value = ''
     }
     await loadSessions()
   } catch (error) {
@@ -175,61 +179,57 @@ async function handleCopyBrief() {
   }
 }
 
-async function handleCreateTask() {
-  if (!briefDraft.value.trim()) {
+async function handleGeneratePrompt() {
+  if (!session.value || session.value.state !== 'ready') {
     notifyError(t('interview.needBrief'))
     return
   }
-  if (!taskName.value.trim() || !keyword.value.trim()) {
-    notifyError(t('interview.needTaskFields'))
-    return
-  }
-  isCreatingTask.value = true
-  isSavingBrief.value = true
+  if (isGeneratingPrompt.value) return
+  isGeneratingPrompt.value = true
+  generatedFile.value = ''
   try {
-    const result = await createTaskWithAI({
-      task_name: taskName.value.trim(),
-      keyword: keyword.value.trim(),
-      description: briefDraft.value.trim(),
-      decision_mode: 'ai',
-      analyze_images: true,
-    })
-    if (result.job) {
-      beginPolling(result.job)
-      return
-    }
-    toast({ title: t('interview.taskCreated') })
-    await router.push('/tasks')
+    const result = await generateInterviewPrompt(session.value.id, docName.value.trim() || undefined)
+    beginPolling(result.job, 'prompt')
   } catch (error) {
-    notifyError(t('interview.taskFailed'), (error as Error).message)
+    notifyError(t('interview.promptFailed'), (error as Error).message)
   } finally {
-    isSavingBrief.value = false
-    isCreatingTask.value = false
+    isGeneratingPrompt.value = false
   }
 }
 
+async function handleOpenTaskCreate() {
+  if (!generatedFile.value) return
+  await router.push({ path: '/tasks', query: { create: '1', prompt: generatedFile.value } })
+}
+
 watch(
-  () => activeJob.value?.status,
+  () => promptJob.value?.status,
   (status, previous) => {
     if (!status || status === previous) return
     if (status === 'completed') {
-      toast({ title: t('interview.taskCreated') })
-      clearJob()
-      void router.push('/tasks')
+      generatedFile.value = promptJob.value?.result_file || ''
+      toast({
+        title: t('interview.promptGenerated'),
+        description: generatedFile.value ? t('interview.promptFileIs', { file: generatedFile.value }) : undefined,
+      })
+      void libraryRef.value?.reload(true)
       return
     }
     if (status === 'failed') {
-      notifyError(t('interview.taskFailed'), activeJob.value?.error || activeJob.value?.message)
+      notifyError(t('interview.promptFailed'), promptJob.value?.error || promptJob.value?.message)
     }
   }
 )
 
 watch(pollingError, (error) => {
   if (!error) return
-  notifyError(t('interview.taskFailed'), error.message)
+  notifyError(t('interview.promptFailed'), error.message)
 })
 
-onMounted(loadSessions)
+onMounted(() => {
+  void loadSessions()
+  ensureRestored()
+})
 </script>
 
 <template>
@@ -359,31 +359,49 @@ onMounted(loadSessions)
           </CardContent>
         </Card>
 
-        <!-- 生成任务 -->
+        <!-- 生成提示词 -->
         <Card v-if="session && session.state === 'ready'">
           <CardHeader>
-            <CardTitle>{{ t('interview.createTaskTitle') }}</CardTitle>
-            <CardDescription>{{ t('interview.createTaskDescription') }}</CardDescription>
+            <CardTitle class="flex items-center gap-2">
+              <Sparkles class="h-4 w-4 text-primary" />
+              {{ t('interview.promptTitle') }}
+            </CardTitle>
+            <CardDescription>{{ t('interview.promptDescription') }}</CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
-            <div class="grid gap-4 sm:grid-cols-2">
+            <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
               <div class="grid gap-2">
-                <Label>{{ t('interview.taskNameLabel') }}</Label>
-                <Input v-model="taskName" :placeholder="t('interview.taskNamePlaceholder')" />
+                <Label>{{ t('interview.docNameLabel') }}</Label>
+                <Input v-model="docName" :placeholder="t('interview.docNamePlaceholder')" />
+                <p class="text-xs text-gray-500">{{ t('interview.docNameHint') }}</p>
               </div>
-              <div class="grid gap-2">
-                <Label>{{ t('interview.keywordLabel') }}</Label>
-                <Input v-model="keyword" :placeholder="t('interview.keywordPlaceholder')" />
-              </div>
+              <Button
+                class="sm:mt-7"
+                :disabled="isGeneratingPrompt || !!promptJob"
+                @click="handleGeneratePrompt"
+              >
+                <Sparkles class="mr-1 h-4 w-4" />
+                {{ isGeneratingPrompt ? t('interview.promptGenerating') : t('interview.promptGenerate') }}
+              </Button>
             </div>
-            <TaskGenerationProgress v-if="activeJob" :job="activeJob" />
+
+            <TaskGenerationProgress v-if="promptJob" :job="promptJob" />
+
+            <div
+              v-if="generatedFile"
+              class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+            >
+              <p class="font-medium">{{ t('interview.promptGenerated') }}</p>
+              <p class="mt-1 break-all font-mono text-xs">{{ generatedFile }}</p>
+              <Button class="mt-3" size="sm" @click="handleOpenTaskCreate">
+                {{ t('interview.promptCreateTask') }}
+              </Button>
+            </div>
           </CardContent>
-          <CardFooter>
-            <Button :disabled="isCreatingTask || isSavingBrief" @click="handleCreateTask">
-              {{ isCreatingTask ? t('interview.taskCreating') : t('interview.createTask') }}
-            </Button>
-          </CardFooter>
         </Card>
+
+        <!-- 提示词库 -->
+        <PromptLibrary ref="libraryRef" />
       </div>
 
       <!-- 历史会话 -->

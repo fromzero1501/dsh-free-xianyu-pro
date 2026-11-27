@@ -1,5 +1,6 @@
 import type {
   Task,
+  TaskCreateRequest,
   TaskCreateResponse,
   TaskGenerateRequest,
   TaskGenerationJob,
@@ -9,6 +10,16 @@ import { http } from '@/lib/http'
 
 export async function getAllTasks(): Promise<Task[]> {
   return await http('/api/tasks')
+}
+
+export async function createTask(data: TaskCreateRequest): Promise<TaskCreateResponse> {
+  return await http('/api/tasks/', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(data),
+  })
 }
 
 export async function createTaskWithAI(data: TaskGenerateRequest): Promise<TaskCreateResponse> {
@@ -24,6 +35,11 @@ export async function createTaskWithAI(data: TaskGenerateRequest): Promise<TaskC
 export async function getTaskGenerationJob(jobId: string): Promise<TaskGenerationJob> {
   const result = await http(`/api/tasks/generate-jobs/${jobId}`)
   return result.job
+}
+
+export async function listTaskGenerationJobs(activeOnly = false): Promise<TaskGenerationJob[]> {
+  const result = await http(`/api/tasks/generate-jobs?active=${activeOnly ? 1 : 0}`)
+  return result.jobs ?? []
 }
 
 export async function updateTask(taskId: number, data: TaskUpdate): Promise<Task> {

@@ -19,6 +19,9 @@ class TaskGenerationStep(BaseModel):
     label: str
     status: TaskGenerationStepStatus = "pending"
     message: str = ""
+    # 步骤计时：进入 running 记 started_at，离开 running 记 ended_at（本地时间 ISO 字符串）
+    started_at: Optional[str] = None
+    ended_at: Optional[str] = None
 
 
 class TaskGenerationJob(BaseModel):
@@ -26,9 +29,17 @@ class TaskGenerationJob(BaseModel):
 
     job_id: str
     task_name: str
+    # task = 生成分析标准并建任务；prompt = 只生成提示词文件（沟通页用）
+    kind: Literal["task", "prompt"] = "task"
     status: TaskGenerationStatus = "queued"
     message: str = "任务已排队，等待开始。"
     current_step: Optional[str] = None
     steps: List[TaskGenerationStep] = Field(default_factory=list)
     task: Optional[Task] = None
+    # prompt 类作业的产物：相对 prompts 目录的文件名
+    result_file: Optional[str] = None
     error: Optional[str] = None
+    created_at: str = ""
+    updated_at: str = ""
+    # 幂等键：同一请求在作业未结束时复用同一个作业
+    request_key: Optional[str] = None

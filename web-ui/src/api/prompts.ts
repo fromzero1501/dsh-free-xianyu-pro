@@ -5,8 +5,19 @@ export interface PromptContent {
   content: string
 }
 
+export interface PromptMeta {
+  filename: string
+  size: number
+  updated_at: string
+  is_criteria: boolean
+}
+
 export async function listPrompts(): Promise<string[]> {
   return await http('/api/prompts')
+}
+
+export async function listPromptMeta(criteriaOnly = false): Promise<PromptMeta[]> {
+  return await http(`/api/prompts/meta?criteria_only=${criteriaOnly ? 'true' : 'false'}`)
 }
 
 export async function getPromptContent(filename: string): Promise<PromptContent> {

@@ -3,8 +3,9 @@
 """
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
-from typing import List
+from typing import List, Optional
 import os
+import time
 import aiofiles
 from src.api.dependencies import (
     get_process_service,
@@ -29,6 +30,41 @@ from src.infrastructure.persistence.storage_names import build_result_filename
 from src.services.price_history_service import delete_price_snapshots
 from src.services.result_storage_service import delete_result_file_records
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
+
+# 直连建任务（POST /api/tasks/）的短时防重：同参数 5 秒内重复提交只落一条
+_RECENT_CREATE_WINDOW_SECONDS = 5.0
+_recent_creates = {}
+
+
+def _create_signature(task_create: TaskCreate):
+    """用来判重的提交指纹。"""
+    return (
+        (task_create.task_name or "").strip(),
+        (task_create.keyword or "").strip(),
+        (task_create.ai_prompt_criteria_file or "").strip(),
+        (task_create.decision_mode or "ai"),
+    )
+
+
+def _remember_create(signature, task_id) -> None:
+    now = time.monotonic()
+    for key, entry in list(_recent_creates.items()):
+        if now - entry[1] > _RECENT_CREATE_WINDOW_SECONDS * 4:
+            _recent_creates.pop(key, None)
+    if task_id is not None:
+        _recent_creates[signature] = (task_id, now)
+
+
+def _recent_task_id(signature):
+    entry = _recent_creates.get(signature)
+    if entry is None:
+        return None
+    task_id, created_at = entry
+    if time.monotonic() - created_at > _RECENT_CREATE_WINDOW_SECONDS:
+        _recent_creates.pop(signature, None)
+        return None
+    return task_id
+
 
 async def _reload_scheduler_if_needed(
     task_service: TaskService,
@@ -63,6 +99,18 @@ async def get_tasks(
     """获取所有任务"""
     tasks = await service.get_all_tasks()
     return serialize_tasks(tasks, scheduler_service)
+@router.get("/generate-jobs", response_model=dict)
+async def list_task_generation_jobs(
+    active: int = 0,
+    kind: Optional[str] = None,
+    generation_service: TaskGenerationService = Depends(get_task_generation_service),
+):
+    """列出生成作业（active=1 只看还在跑的），供前端切页/刷新后恢复进度。
+
+    必须声明在 `/{task_id}` 之前，否则会被路径参数吃掉。
+    """
+    jobs = await generation_service.list_jobs(active_only=bool(active), kind=kind)
+    return {"jobs": [job.model_dump(mode="json") for job in jobs]}
 @router.get("/{task_id}", response_model=dict)
 async def get_task(
     task_id: int,
@@ -80,8 +128,20 @@ async def create_task(
     service: TaskService = Depends(get_task_service),
     scheduler_service: SchedulerService = Depends(get_scheduler_service),
 ):
-    """创建新任务"""
+    """创建新任务（同参数 5 秒内重复提交只落一条，挡住连点）。"""
+    signature = _create_signature(task_create)
+    recent_task_id = _recent_task_id(signature)
+    if recent_task_id is not None:
+        existing = await service.get_task(recent_task_id)
+        if existing is not None:
+            print(f"忽略重复创建请求: {task_create.task_name}")
+            return {
+                "message": "重复提交已忽略（5 秒内同参数），返回刚刚创建的那条任务。",
+                "duplicate": True,
+                "task": serialize_task(existing, scheduler_service),
+            }
     task = await service.create_task(task_create)
+    _remember_create(signature, getattr(task, "id", None))
     await _reload_scheduler_if_needed(service, scheduler_service)
     return {"message": "任务创建成功", "task": serialize_task(task, scheduler_service)}
 @router.post("/generate", response_model=dict)
@@ -97,7 +157,19 @@ async def generate_task(
     try:
         mode = req.decision_mode or "ai"
         if mode == "ai":
-            job = await generation_service.create_job(req.task_name)
+            # 同一份「任务名 + 关键词」在作业结束前只跑一次，挡住连点造成的重复任务
+            request_key = f"task:{mode}:{req.task_name.strip()}:{req.keyword.strip()}"
+            existing_job = generation_service.find_active(request_key)
+            if existing_job is not None:
+                print(f"复用进行中的任务生成作业: {existing_job.job_id}")
+                return JSONResponse(
+                    status_code=202,
+                    content={
+                        "message": "同一次创建请求已经在处理中，直接复用该作业。",
+                        "job": existing_job.model_dump(mode="json"),
+                    },
+                )
+            job = await generation_service.create_job(req.task_name, request_key=request_key)
             generation_service.track(
                 run_ai_generation_job(
                     job_id=job.job_id,
@@ -167,7 +239,9 @@ async def update_task(
             )
             if not _has_keyword_rules(final_rules):
                 raise HTTPException(status_code=400, detail="关键词模式下至少需要一个关键词。")
-        if target_mode == "ai" and (description_changed or switched_to_ai):
+        if target_mode == "ai" and (description_changed or switched_to_ai) and not str(
+            getattr(existing_task, "ai_prompt_criteria_file", "") or ""
+        ).strip():
             print(f"检测到任务 {task_id} 需要刷新 AI 标准文件，开始重新生成...")
             try:
                 description_for_ai = (

@@ -3,8 +3,9 @@
 """
 import asyncio
 from copy import deepcopy
+from datetime import datetime
 import threading
-from typing import Awaitable, Dict, Iterable, Optional
+from typing import Awaitable, Dict, Iterable, List, Optional, Sequence, Tuple
 from uuid import uuid4
 
 from src.domain.models.task import Task
@@ -20,6 +21,11 @@ DEFAULT_GENERATION_STEPS: tuple[tuple[str, str], ...] = (
 )
 
 
+def _now() -> str:
+    """作业与步骤统一使用毫秒精度本地时间，前端直接拿来做耗时读数。"""
+    return datetime.now().isoformat(timespec="milliseconds")
+
+
 class TaskGenerationService:
     """管理 AI 任务生成的后台作业状态"""
 
@@ -29,18 +35,58 @@ class TaskGenerationService:
         self._lock = threading.Lock()
         self._workers: set[threading.Thread] = set()
 
-    async def create_job(self, task_name: str) -> TaskGenerationJob:
+    async def create_job(
+        self,
+        task_name: str,
+        *,
+        kind: str = "task",
+        step_specs: Optional[Sequence[Tuple[str, str]]] = None,
+        request_key: Optional[str] = None,
+    ) -> TaskGenerationJob:
+        specs = tuple(step_specs) if step_specs is not None else self._step_specs
+        now = _now()
         job = TaskGenerationJob(
             job_id=uuid4().hex,
             task_name=task_name,
+            kind=kind,  # type: ignore[arg-type]
             steps=[
                 TaskGenerationStep(key=key, label=label)
-                for key, label in self._step_specs
+                for key, label in specs
             ],
+            created_at=now,
+            updated_at=now,
+            request_key=request_key,
         )
         with self._lock:
             self._jobs[job.job_id] = job
             return deepcopy(job)
+
+    def find_active(self, request_key: str) -> Optional[TaskGenerationJob]:
+        """同一幂等键下尚未结束的作业，用于挡住重复提交。"""
+        with self._lock:
+            for job in self._jobs.values():
+                if job.request_key != request_key:
+                    continue
+                if job.status in ("queued", "running"):
+                    return deepcopy(job)
+        return None
+
+    async def list_jobs(
+        self,
+        *,
+        active_only: bool = False,
+        kind: Optional[str] = None,
+        limit: int = 20,
+    ) -> List[TaskGenerationJob]:
+        with self._lock:
+            jobs = [
+                deepcopy(job)
+                for job in self._jobs.values()
+                if (not active_only or job.status in ("queued", "running"))
+                and (kind is None or job.kind == kind)
+            ]
+        jobs.sort(key=lambda item: item.created_at, reverse=True)
+        return jobs[:limit]
 
     async def get_job(self, job_id: str) -> Optional[TaskGenerationJob]:
         with self._lock:
@@ -70,33 +116,54 @@ class TaskGenerationService:
         with self._lock:
             job = self._require_job(job_id)
             target_index = self._find_step_index(job, step_key)
+            now = _now()
             job.status = "running"
             job.current_step = step_key
             job.message = message
+            job.updated_at = now
             for index, step in enumerate(job.steps):
                 if step.status == "failed":
                     continue
                 if index < target_index:
-                    step.status = "completed"
+                    if step.status != "completed":
+                        step.status = "completed"
+                    if step.ended_at is None:
+                        step.ended_at = now
                 elif index == target_index:
-                    step.status = "running"
+                    if step.status != "running":
+                        step.status = "running"
+                        step.started_at = now
                     step.message = message
                 elif step.status != "pending":
                     step.status = "pending"
                     step.message = ""
+                    step.started_at = None
+                    step.ended_at = None
             return deepcopy(job)
 
-    async def complete(self, job_id: str, task: Task, message: str) -> TaskGenerationJob:
+    async def complete(
+        self,
+        job_id: str,
+        task: Optional[Task] = None,
+        message: str = "",
+        *,
+        result_file: Optional[str] = None,
+    ) -> TaskGenerationJob:
         with self._lock:
             job = self._require_job(job_id)
+            now = _now()
             job.status = "completed"
             job.current_step = None
-            job.message = message
+            job.message = message or job.message
             job.error = None
             job.task = task
+            job.result_file = result_file or job.result_file
+            job.updated_at = now
             for step in job.steps:
                 if step.status != "failed":
                     step.status = "completed"
+                    step.started_at = step.started_at or now
+                    step.ended_at = step.ended_at or now
             return deepcopy(job)
 
     async def fail(
@@ -108,15 +175,19 @@ class TaskGenerationService:
         with self._lock:
             job = self._require_job(job_id)
             failed_step = step_key or job.current_step
+            now = _now()
             job.status = "failed"
             job.error = error
             job.message = error
             job.current_step = failed_step
+            job.updated_at = now
             if failed_step:
                 step = self._find_step(job, failed_step)
                 if step:
                     step.status = "failed"
                     step.message = error
+                    step.started_at = step.started_at or now
+                    step.ended_at = now
             return deepcopy(job)
 
     def _require_job(self, job_id: str) -> TaskGenerationJob:

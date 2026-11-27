@@ -2,11 +2,14 @@
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from src.services import interview_service
+from src.api.dependencies import get_task_generation_service
+from src.services import interview_prompt_service, interview_service
 from src.services.interview_service import InterviewError
+from src.services.task_generation_service import TaskGenerationService
 
 router = APIRouter(prefix="/api/interview", tags=["interview"])
 
@@ -23,6 +26,12 @@ class InterviewAnswerRequest(BaseModel):
     """提交一轮回答"""
 
     answer: str = Field(default="", description="用户对上一轮问题的回答")
+
+
+class InterviewPromptRequest(BaseModel):
+    """把收口后的需求变成一份提示词文件"""
+
+    name: Optional[str] = Field(default=None, description="提示词文档名称，留空由系统自动命名")
 
 
 def _payload(session: dict) -> dict:
@@ -85,6 +94,48 @@ async def finalize_interview(session_id: str):
     except InterviewError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _payload(session)
+
+
+@router.post("/sessions/{session_id}/prompt")
+async def generate_interview_prompt(
+    session_id: str,
+    payload: Optional[InterviewPromptRequest] = None,
+):
+    """把这条会话的需求说明生成成提示词文件（不建任务）。"""
+    try:
+        job, created = await interview_prompt_service.create_prompt_job(
+            session_id,
+            payload.name if payload else None,
+        )
+    except InterviewError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return JSONResponse(
+        status_code=202,
+        content={
+            "message": "提示词生成已开始。" if created else "该请求已在生成中，直接复用同一作业。",
+            "job": job.model_dump(mode="json"),
+        },
+    )
+
+
+@router.get("/prompt-jobs")
+async def list_prompt_jobs(
+    active: int = 0,
+    generation_service: TaskGenerationService = Depends(get_task_generation_service),
+):
+    jobs = await generation_service.list_jobs(active_only=bool(active), kind="prompt")
+    return {"jobs": [job.model_dump(mode="json") for job in jobs]}
+
+
+@router.get("/prompt-jobs/{job_id}")
+async def get_prompt_job(
+    job_id: str,
+    generation_service: TaskGenerationService = Depends(get_task_generation_service),
+):
+    job = await generation_service.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="提示词生成作业未找到")
+    return {"job": job.model_dump(mode="json")}
 
 
 @router.delete("/sessions/{session_id}")

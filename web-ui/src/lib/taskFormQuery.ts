@@ -43,6 +43,7 @@ export function parseTaskFormDefaults(query: LocationQuery): TaskFormDefaults {
   const taskName = readString(query.taskName)
   const keyword = readString(query.keyword)
   const description = readString(query.description)
+  const prompt = readString(query.prompt)
   const cron = readString(query.cron)
   const accountStateFile = readString(query.account)
   const accountStrategy = readString(query.accountStrategy)
@@ -60,6 +61,7 @@ export function parseTaskFormDefaults(query: LocationQuery): TaskFormDefaults {
   if (taskName) defaults.task_name = taskName
   if (keyword) defaults.keyword = keyword
   if (description !== undefined) defaults.description = description
+  if (prompt) defaults.ai_prompt_criteria_file = prompt
   if (cron !== undefined) defaults.cron = cron
   if (accountStateFile) defaults.account_state_file = accountStateFile
   if (accountStrategy === 'auto' || accountStrategy === 'fixed' || accountStrategy === 'rotate') {
