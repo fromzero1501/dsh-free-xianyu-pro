@@ -1,6 +1,6 @@
 # Third-party notices
 
-`dsh-free-xianyu` is a DeepSeek Harness plugin. It does **not** vendor the
+`dsh-free-xianyu-pro` is a DeepSeek Harness plugin. It does **not** vendor the
 projects it drives: it installs, starts, and talks to them at runtime. Their
 source lives in their own repositories, under their own licenses.
 

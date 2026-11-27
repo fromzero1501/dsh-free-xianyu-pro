@@ -18,13 +18,15 @@ if sys.platform.startswith('win'):
     sys.stderr = codecs.getwriter('utf-8')(sys.stderr.detach())
 
 from src.config import (
-    AI_DEBUG_MODE,
     IMAGE_DOWNLOAD_HEADERS,
     IMAGE_SAVE_DIR,
     TASK_IMAGE_DIR_PREFIX,
-    MODEL_NAME,
-    ENABLE_RESPONSE_FORMAT,
-    client,
+)
+from src.infrastructure.ai_runtime import (
+    STAGE_ANALYSIS,
+    STAGE_RETRY,
+    is_reasoning_unsupported_error,
+    runtime,
 )
 from src.ai_message_builder import (
     build_analysis_text_prompt,
@@ -297,6 +299,7 @@ async def send_ntfy_notification(product_data, reason):
 
 async def get_ai_analysis(product_data, image_paths=None, prompt_text=""):
     """将完整的商品JSON数据和所有图片发送给 AI 进行分析（异步）。"""
+    client = runtime.ensure_client()
     if not client:
         safe_print("   [AI分析] 错误：AI客户端未初始化，跳过分析。")
         return None
@@ -314,7 +317,7 @@ async def get_ai_analysis(product_data, image_paths=None, prompt_text=""):
     product_details_json = json.dumps(product_data, ensure_ascii=False, indent=2)
     system_prompt = prompt_text
 
-    if AI_DEBUG_MODE:
+    if runtime.debug_mode:
         safe_print("\n--- [AI DEBUG] ---")
         safe_print("--- PRODUCT DATA (JSON) ---")
         safe_print(product_details_json)
@@ -371,29 +374,37 @@ async def get_ai_analysis(product_data, image_paths=None, prompt_text=""):
     # 增强的AI调用，包含更严格的结构化输出控制和重试机制
     max_retries = 4
     api_mode = CHAT_COMPLETIONS_API_MODE
-    use_response_format = ENABLE_RESPONSE_FORMAT
+    use_response_format = runtime.enable_response_format
     use_temperature = True
+    use_reasoning = True
     for attempt in range(max_retries):
         try:
-            # 根据重试次数调整参数
-            current_temperature = 0.1 if attempt == 0 else 0.05  # 重试时使用更低的温度
+            # 首轮走「任务分析」路径，重试走「重试」路径，两者的温度与输出预算分别可配
+            stage = STAGE_ANALYSIS if attempt == 0 else STAGE_RETRY
+            current_temperature = runtime.temperature(stage)
+            current_max_tokens = runtime.max_output_tokens(stage)
 
             from src.config import get_ai_request_params
 
             request_params = build_ai_request_params(
                 api_mode,
-                model=MODEL_NAME,
-                messages=messages,
+                model=runtime.model_name,
+                messages=runtime.budget_messages(
+                    messages,
+                    reserve_tokens=current_max_tokens,
+                ),
                 temperature=current_temperature,
-                max_output_tokens=4000,
+                max_output_tokens=current_max_tokens,
                 enable_json_output=use_response_format,
             )
             if not use_temperature:
                 request_params = remove_temperature_param(request_params)
 
             request_params = get_ai_request_params(**request_params)
+            if not use_reasoning:
+                request_params.pop("extra_body", None)
 
-            if AI_DEBUG_MODE:
+            if runtime.debug_mode:
                 safe_print(f"\n--- [AI DEBUG] 第{attempt + 1}次尝试 REQUEST ---")
                 safe_print(
                     json.dumps(
@@ -411,7 +422,7 @@ async def get_ai_analysis(product_data, image_paths=None, prompt_text=""):
             )
             ai_response_content = extract_ai_response_content(response)
 
-            if AI_DEBUG_MODE:
+            if runtime.debug_mode:
                 safe_print(f"\n--- [AI DEBUG] 第{attempt + 1}次尝试 ---")
                 safe_print("--- RAW AI RESPONSE ---")
                 safe_print(ai_response_content)
@@ -466,7 +477,12 @@ async def get_ai_analysis(product_data, image_paths=None, prompt_text=""):
                 safe_print(
                     "   [AI分析] 当前模型不支持 temperature 参数，后续重试将自动禁用该参数。"
                 )
-            if AI_DEBUG_MODE:
+            if use_reasoning and is_reasoning_unsupported_error(e):
+                use_reasoning = False
+                safe_print(
+                    "   [AI分析] 当前模型不支持思维等级参数，后续重试将自动禁用该参数。"
+                )
+            if runtime.debug_mode:
                 safe_print(f"\n--- [AI DEBUG] 第{attempt + 1}次尝试 EXCEPTION ---")
                 safe_print(repr(e))
                 safe_print(traceback.format_exc())

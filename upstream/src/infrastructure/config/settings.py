@@ -49,6 +49,19 @@ class AISettings(_EnvSettings):
     enable_thinking: bool = _env_field(False, "ENABLE_THINKING")
     skip_analysis: bool = _env_field(False, "SKIP_AI_ANALYSIS")
 
+    # 思维等级与上下文窗口：留空表示不干预 / 不限制。
+    # 统一用字符串接收，由 ai_runtime 做容错解析，避免 .env 写坏导致服务起不来。
+    reasoning_effort: Optional[str] = _env_field(None, "AI_REASONING_EFFORT")
+    context_window: Optional[str] = _env_field(None, "AI_CONTEXT_WINDOW")
+
+    # 三路径输出预算与温度：生成分析标准 / 任务分析 / 失败重试
+    max_output_tokens_criteria: Optional[str] = _env_field(None, "AI_MAX_OUTPUT_TOKENS_CRITERIA")
+    max_output_tokens_analysis: Optional[str] = _env_field(None, "AI_MAX_OUTPUT_TOKENS_ANALYSIS")
+    max_output_tokens_retry: Optional[str] = _env_field(None, "AI_MAX_OUTPUT_TOKENS_RETRY")
+    temperature_criteria: Optional[str] = _env_field(None, "AI_TEMPERATURE_CRITERIA")
+    temperature_analysis: Optional[str] = _env_field(None, "AI_TEMPERATURE_ANALYSIS")
+    temperature_retry: Optional[str] = _env_field(None, "AI_TEMPERATURE_RETRY")
+
     def is_configured(self) -> bool:
         """检查AI是否已正确配置"""
         return bool(self.base_url and self.model_name)

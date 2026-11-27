@@ -1,11 +1,11 @@
-# dsh-free-xianyu — bundle patch.
+# dsh-free-xianyu-pro — bundle patch.
 #
-# Mounts the Host half (managed backend lifecycle, the /api/dsh-free-xianyu
+# Mounts the Host half (managed backend lifecycle, the /api/dsh-free-xianyu-pro
 # routes, the goofish_* agent tools) plus the browser half declared by
 # package.json's `dsh.client` (the sidebar panel).
 - insert:
-    - id: dsh-free-xianyu
-      name: 'dsh-free-xianyu'
+    - id: dsh-free-xianyu-pro
+      name: 'dsh-free-xianyu-pro'
       config:
         projectRoot: ''
         # '' = auto-detect a Python 3.10+ interpreter (python3 / py -3 / Homebrew / /usr/local).

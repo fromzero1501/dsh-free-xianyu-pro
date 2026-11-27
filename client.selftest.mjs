@@ -98,7 +98,7 @@ check('apply registers sidebar.panellist + main with one shared id', () => {
   assert.equal(panellist.definition.id, pkg.name)
   assert.equal(typeof panellist.definition.order, 'number')
   assert.equal(typeof panellist.definition.label, 'function')
-  assert.equal(panellist.definition.label(), '闲鱼免费监控')
+  assert.equal(panellist.definition.label(), '闲鱼免费监控 Pro')
   assert.equal(main.definition.name, 'main')
   assert.equal(main.definition.key, pkg.name, 'main panel must be keyed by the sidebar id')
   assert.equal(typeof panellist.component, 'function')

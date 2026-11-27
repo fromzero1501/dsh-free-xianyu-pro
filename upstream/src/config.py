@@ -92,13 +92,20 @@ if not all([BASE_URL, MODEL_NAME]) and 'prompt_generator.py' in sys.argv[0]:
 
 def get_ai_request_params(**kwargs):
     """
-    构建AI请求参数，根据ENABLE_THINKING和ENABLE_RESPONSE_FORMAT环境变量决定是否添加相应参数
+    构建AI请求参数：思维等级与结构化输出开关都从运行中配置读取。
+
+    历史实现把 ENABLE_THINKING=True 翻译成 extra_body={"enable_thinking": False}，
+    语义正好相反（开=关），这里改为：
+      - 设置了思维等级 → extra_body.reasoning_effort = 档位
+      - 未设档位且 ENABLE_THINKING 为假 → extra_body.enable_thinking = False（显式关闭）
+      - 未设档位且 ENABLE_THINKING 为真 → 不注入，交给模型默认行为
     """
-    if ENABLE_THINKING:
-        kwargs["extra_body"] = {"enable_thinking": False}
-    
+    from src.infrastructure.ai_runtime import runtime
+
+    kwargs = runtime.apply_reasoning(kwargs)
+
     # 如果禁用结构化输出，则移除 text.format 配置
-    if not ENABLE_RESPONSE_FORMAT and "text" in kwargs:
+    if not runtime.enable_response_format and "text" in kwargs:
         text_config = kwargs.get("text")
         if isinstance(text_config, dict):
             text_config = dict(text_config)

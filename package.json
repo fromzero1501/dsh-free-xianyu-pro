@@ -1,8 +1,8 @@
 {
-  "name": "dsh-free-xianyu",
-  "version": "1.1.2",
+  "name": "dsh-free-xianyu-pro",
+  "version": "2.0.0",
   "type": "module",
-  "description": "Free Xianyu monitor for DeepSeek Harness: ships the ai-goofish-monitor sources, provisions its own Python runtime, and adds goofish_* agent tools, a sidebar panel and the full Vue console, with AI analysis served by dsh-our-free-model free lanes.",
+  "description": "Free Xianyu monitor Pro for DeepSeek Harness: ships the ai-goofish-monitor sources, provisions its own Python runtime, adds goofish_* agent tools, a sidebar panel and the full Vue console (requirement interview + AI parameter tuning), with AI analysis served by dsh-our-free-model free lanes.",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -26,6 +26,7 @@
     "client.js",
     "lib",
     "upstream",
+    "web-ui",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -35,7 +36,7 @@
     "docs/screenshots",
     "assets",
     "screenshots.json",
-    "dsh-free-xianyu-architecture.html"
+    "dsh-free-xianyu-pro-architecture.html"
   ],
   "engines": {
     "node": ">=22"
@@ -53,11 +54,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Fouxiuan/dsh-free-xianyu.git"
+    "url": "git+https://github.com/Fouxiuan/dsh-free-xianyu-pro.git"
   },
-  "homepage": "https://github.com/Fouxiuan/dsh-free-xianyu#readme",
+  "homepage": "https://github.com/Fouxiuan/dsh-free-xianyu-pro#readme",
   "bugs": {
-    "url": "https://github.com/Fouxiuan/dsh-free-xianyu/issues"
+    "url": "https://github.com/Fouxiuan/dsh-free-xianyu-pro/issues"
   },
   "scripts": {
     "pack:check": "npm pack --dry-run",

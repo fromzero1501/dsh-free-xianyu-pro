@@ -1,5 +1,5 @@
 /**
- * Browser half of `dsh-free-xianyu`.
+ * Browser half of `dsh-free-xianyu-pro`.
  *
  * Registers the two public client contracts a plugin may own for the left rail:
  * a `sidebar.panellist` icon and the `main` panel it opens. Both use the same id
@@ -16,9 +16,9 @@
  */
 
 ;(() => {
-  const PACKAGE_ID = 'dsh-free-xianyu'
-  const API = '/api/dsh-free-xianyu'
-  const LABEL = '闲鱼免费监控'
+  const PACKAGE_ID = 'dsh-free-xianyu-pro'
+  const API = '/api/dsh-free-xianyu-pro'
+  const LABEL = '闲鱼免费监控 Pro'
   /** Between 上下文洞察 (20) and the host's own trailing rows. */
   const ORDER = 46
   const REFRESH_MS = 5000
@@ -467,7 +467,7 @@
       ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PACKAGE_ID }, MonitorPage))
     } catch (cause) {
       try {
-        console.error('[dsh-free-xianyu] sidebar registration failed:', cause)
+        console.error('[dsh-free-xianyu-pro] sidebar registration failed:', cause)
       } catch {
         /* ignore */
       }

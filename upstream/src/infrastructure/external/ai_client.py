@@ -198,34 +198,61 @@ class AIClient:
         self,
         messages: List[Dict],
         *,
-        temperature: float = 0.1,
-        max_output_tokens: int = 4000,
+        temperature: Optional[float] = None,
+        max_output_tokens: Optional[int] = None,
         enable_json_output: Optional[bool] = None,
+        stage: str = "analysis",
     ) -> str:
-        """调用 AI API"""
+        """调用 AI API
+
+        参数留空时按运行中配置（三路径分别可设）取值，重试自动切到重试路径。
+        """
+        from src.infrastructure.ai_runtime import (
+            STAGE_RETRY,
+            is_reasoning_unsupported_error,
+            runtime,
+        )
+
+        first_options = runtime.request_options(stage)
+        if temperature is None:
+            temperature = first_options["temperature"]
+        if max_output_tokens is None:
+            max_output_tokens = first_options["max_output_tokens"]
+
         api_mode = CHAT_COMPLETIONS_API_MODE
         use_response_format = (
-            self.settings.enable_response_format
+            runtime.enable_response_format
             if enable_json_output is None
             else enable_json_output
         )
         use_temperature = True
+        use_reasoning = True
         max_attempts = 4
 
         for attempt in range(max_attempts):
+            if attempt > 0:
+                stage_options = runtime.request_options(STAGE_RETRY, retry=True)
+            else:
+                stage_options = {
+                    "temperature": temperature,
+                    "max_output_tokens": max_output_tokens,
+                }
             request_params = build_ai_request_params(
                 api_mode,
-                model=self.settings.model_name,
-                messages=messages,
-                temperature=temperature,
-                max_output_tokens=max_output_tokens,
+                model=runtime.model_name,
+                messages=runtime.budget_messages(
+                    messages,
+                    reserve_tokens=stage_options["max_output_tokens"],
+                ),
+                temperature=stage_options["temperature"],
+                max_output_tokens=stage_options["max_output_tokens"],
                 enable_json_output=use_response_format,
             )
             if not use_temperature:
                 request_params = remove_temperature_param(request_params)
 
-            if self.settings.enable_thinking:
-                request_params["extra_body"] = {"enable_thinking": False}
+            if use_reasoning:
+                request_params = runtime.apply_reasoning(request_params, api_mode)
 
             try:
                 response = await create_ai_response_async(
@@ -265,6 +292,10 @@ class AIClient:
                     use_temperature = False
                     changed = True
                     print("当前模型不支持 temperature 参数，正在自动重试并移除该参数")
+                if use_reasoning and is_reasoning_unsupported_error(exc):
+                    use_reasoning = False
+                    changed = True
+                    print("当前模型不支持思维等级参数，正在自动重试并移除该参数")
                 if changed and attempt < max_attempts - 1:
                     continue
                 raise

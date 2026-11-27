@@ -1,5 +1,5 @@
 /**
- * dsh-free-xianyu — Host half.
+ * dsh-free-xianyu-pro — Host half.
  *
  * Hosts the ai-goofish-monitor FastAPI backend as a managed child process,
  * exposes `goofish_*` agent tools, serves the same-origin plugin API, and
@@ -9,13 +9,21 @@
  * Host half only: the package declares no `dsh.client` entry, so nothing is
  * loaded into the browser during web boot. See README.md for the reason.
  *
- * @module dsh-free-xianyu
+ * @module dsh-free-xianyu-pro
  */
 
 import fs from 'node:fs'
+import path from 'node:path'
 
 import { Config, PLUGIN_ID, PLUGIN_VERSION, normalizeConfig } from './lib/config.js'
-import { resolveDshHome, resolveProjectRoot, projectEnvFile, packageDir, pluginDataDir } from './lib/paths.js'
+import {
+  resolveDshHome,
+  resolveProjectRoot,
+  projectEnvFile,
+  packageDir,
+  pluginDataDir,
+  legacyPluginDataDir,
+} from './lib/paths.js'
 import { createBackendManager } from './lib/backend.js'
 import { createGoofishApi } from './lib/goofish-api.js'
 import { ensureFrontend, inspectFrontend } from './lib/frontend.js'
@@ -63,6 +71,27 @@ function maskKey(key) {
 }
 
 /**
+ * Copy the 1.x data directory into the renamed one, once.
+ *
+ * The package rename moved `<DSH_HOME>/dsh-free-xianyu` to
+ * `<DSH_HOME>/dsh-free-xianyu-pro`. Copying (instead of adopting the old path)
+ * keeps the new package self-contained; skipping when the target already exists
+ * makes this idempotent, and leaves the old directory untouched as a fallback.
+ */
+function migrateLegacyDataDir(dshHome, dataDir) {
+  try {
+    if (fs.existsSync(dataDir)) return { migrated: false, reason: 'target exists' }
+    const legacy = legacyPluginDataDir(dshHome)
+    if (!fs.existsSync(legacy)) return { migrated: false, reason: 'no legacy data' }
+    fs.mkdirSync(path.dirname(dataDir), { recursive: true })
+    fs.cpSync(legacy, dataDir, { recursive: true })
+    return { migrated: true, from: legacy }
+  } catch (error) {
+    return { migrated: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/**
  * @param {import('./lib/config.js').GoofishConfig} config
  */
 export function apply(ctx, rawConfig) {
@@ -70,6 +99,7 @@ export function apply(ctx, rawConfig) {
   const dshHome = resolveDshHome()
   const packageRoot = packageDir()
   const dataDir = pluginDataDir(dshHome)
+  const dataMigration = migrateLegacyDataDir(dshHome, dataDir)
 
   /**
    * Where the app actually runs, and how `projectRoot` is used.
@@ -93,11 +123,14 @@ export function apply(ctx, rawConfig) {
   const dataRoot = externalMode ? externalRoot : runtime.appDir
 
   const log = (...args) => {
-    try { ctx.logger?.info?.(`dsh-free-xianyu: ${args.join(' ')}`) } catch { /* logging is optional */ }
+    try { ctx.logger?.info?.(`dsh-free-xianyu-pro: ${args.join(' ')}`) } catch { /* logging is optional */ }
   }
   const warn = (...args) => {
-    try { ctx.logger?.warn?.(`dsh-free-xianyu: ${args.join(' ')}`) } catch { /* logging is optional */ }
+    try { ctx.logger?.warn?.(`dsh-free-xianyu-pro: ${args.join(' ')}`) } catch { /* logging is optional */ }
   }
+
+  if (dataMigration.migrated) log(`migrated data from ${dataMigration.from} to ${dataDir}`)
+  else if (dataMigration.error) warn(`data migration failed: ${dataMigration.error}`)
 
   /** @type {{ baseURL: string, apiKey: string, model: string, mode: string,
    *   gateway: object, modelsInfo: object, env: Record<string, string>,
@@ -502,9 +535,13 @@ export function apply(ctx, rawConfig) {
         },
         runtime: {
           builtin: !externalMode,
+          dataDir,
+          dataMigrated: dataMigration.migrated === true,
           ready: externalMode ? true : runtimeState.ready,
           needsVenv: externalMode ? false : runtimeState.needsVenv,
           needsDeps: externalMode ? false : runtimeState.needsDeps,
+          needsStage: externalMode ? false : runtimeState.needsStage,
+          stagedVersion: externalMode ? '' : runtimeState.stagedVersion,
           pythonFound: externalMode ? true : runtimeState.pythonFound,
           source: externalMode ? 'external-checkout' : 'vendored',
           upstreamFiles: runtimeState.upstreamFiles,
@@ -662,7 +699,7 @@ export function apply(ctx, rawConfig) {
       disposed = true
       try { backend.dispose() } catch (error) { warn(`backend dispose failed: ${error instanceof Error ? error.message : String(error)}`) }
     }
-  }, 'dsh-free-xianyu: managed backend')
+  }, 'dsh-free-xianyu-pro: managed backend')
 
   ctx.inject(['tools'], (scoped) => {
     scoped.effect(() => {
@@ -673,7 +710,7 @@ export function apply(ctx, rawConfig) {
           try { dispose() } catch { /* already disposed */ }
         }
       }
-    }, 'dsh-free-xianyu: tools')
+    }, 'dsh-free-xianyu-pro: tools')
   })
 
   ctx.inject(['webServer'], (scoped) => {
@@ -681,10 +718,10 @@ export function apply(ctx, rawConfig) {
       () =>
         scoped.webServer.register({
           kind: 'prefix',
-          path: '/api/dsh-free-xianyu',
+          path: '/api/dsh-free-xianyu-pro',
           handler: createRouteHandler({ ctx: scoped, deps: routeDeps }),
         }),
-      'dsh-free-xianyu: routes',
+      'dsh-free-xianyu-pro: routes',
     )
   })
 
@@ -694,7 +731,7 @@ export function apply(ctx, rawConfig) {
         .then(() => log('auto-start finished'))
         .catch((error) => warn(`auto-start failed: ${error instanceof Error ? error.message : String(error)}`))
     }, AUTO_START_DELAY_MS)
-    ctx.effect(() => () => clearTimeout(timer), 'dsh-free-xianyu: auto-start timer')
+    ctx.effect(() => () => clearTimeout(timer), 'dsh-free-xianyu-pro: auto-start timer')
   }
 
   log(`loaded for project ${projectRoot} (port ${config.serverPort}, autoStart=${config.autoStart})`)

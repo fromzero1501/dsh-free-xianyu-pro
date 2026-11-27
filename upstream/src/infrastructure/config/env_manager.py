@@ -4,6 +4,7 @@
 """
 import os
 import re
+import shutil
 from typing import Dict, List, Optional
 from pathlib import Path
 
@@ -85,11 +86,24 @@ class EnvManager:
             return False
 
     def _write_env(self, env_vars: Dict[str, str]) -> bool:
-        """写入环境变量到文件"""
+        """写入环境变量到文件
+
+        写前把现有文件备份成 `.env.bak`，再写临时文件并原子替换，
+        避免写一半断电/报错把整份配置弄坏。
+        """
         try:
-            with open(self.env_file, 'w', encoding='utf-8') as f:
+            if self.env_file.exists():
+                try:
+                    shutil.copy2(self.env_file, self.env_file.with_name(self.env_file.name + ".bak"))
+                except OSError:
+                    pass
+            tmp_file = self.env_file.with_name(self.env_file.name + ".tmp")
+            with open(tmp_file, 'w', encoding='utf-8', newline='\n') as f:
                 for key, value in env_vars.items():
                     f.write(f"{key}={self._serialize_value(value)}\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_file, self.env_file)
             return True
         except Exception as e:
             print(f"写入 .env 文件失败: {e}")

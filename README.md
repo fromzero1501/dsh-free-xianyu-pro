@@ -1,9 +1,9 @@
-# dsh-free-xianyu · 闲鱼免费监控
+# dsh-free-xianyu-pro · 闲鱼免费监控
 领到免费token不知道拿来做什么，做开发又怕不安全，额度不够，对话又有点多余，不如做些实际的功能，又不会又风险的事情把
 
-[![npm](https://img.shields.io/npm/v/dsh-free-xianyu.svg)](https://www.npmjs.com/package/dsh-free-xianyu)
-[![license](https://img.shields.io/npm/l/dsh-free-xianyu.svg)](LICENSE)
-[![install](https://img.shields.io/badge/install-dsh%20plugin%20add%20dsh--free--xianyu-blue)](https://www.npmjs.com/package/dsh-free-xianyu)
+[![npm](https://img.shields.io/npm/v/dsh-free-xianyu-pro.svg)](https://www.npmjs.com/package/dsh-free-xianyu-pro)
+[![license](https://img.shields.io/npm/l/dsh-free-xianyu-pro.svg)](LICENSE)
+[![install](https://img.shields.io/badge/install-dsh%20plugin%20add%20dsh--free--xianyu-blue)](https://www.npmjs.com/package/dsh-free-xianyu-pro)
 
 把闲鱼（Goofish）二手商品监控做成 **DeepSeek Harness 插件**：装进 Harness 后，左侧导航多一个
 「闲鱼免费监控」，点开就能起服务、建任务、跑抓取、看 AI 选品结果；AI 分析走 **dsh-our-free-model**
@@ -17,19 +17,19 @@
 **一条命令安装**
 
 ```bash
-dsh plugin --profile desktop add dsh-free-xianyu
+dsh plugin --profile desktop add dsh-free-xianyu-pro
 ```
 
 装完重启 Harness，左侧导航出现「闲鱼免费监控」。
 
-也可以用 `add github:Fouxiuan/dsh-free-xianyu` 直接从仓库装（不经过 npm）。其他方式见[安装](#安装)章节。
+也可以用 `add github:Fouxiuan/dsh-free-xianyu-pro` 直接从仓库装（不经过 npm）。其他方式见[安装](#安装)章节。
 
 <details>
 <summary>关于内置上游代码</summary>
 
 - `upstream/` 是 ai-goofish-monitor 的后端源码与预构建控制台（`src/`、`spider_v2.py`、`prompts/`、
   `dist/` 等，约 1.3MB），采用上游的 MIT 许可，版权归其作者（见 [NOTICE.md](NOTICE.md)）。
-- 插件在 `<DSH_HOME>/dsh-free-xianyu/runtime/` 下创建 venv 与工作目录，**不改动** `upstream/`；
+- 插件在 `<DSH_HOME>/dsh-free-xianyu-pro/runtime/` 下创建 venv 与工作目录，**不改动** `upstream/`；
   自己的任务、结果、日志都写在运行时目录里，升级插件不会丢数据。
 - 如果你更想用自己维护的那份上游项目，把 `projectRoot` 指向它（或把 `useBuiltinRuntime` 设为
   `false`），插件就改为驱动你的目录，内置副本不再使用。
@@ -38,21 +38,21 @@ dsh plugin --profile desktop add dsh-free-xianyu
 </details>
 
 <p align="center">
-  <img src="icon.svg" width="96" height="96" alt="dsh-free-xianyu icon">
+  <img src="icon.svg" width="96" height="96" alt="dsh-free-xianyu-pro icon">
 </p>
 
 ## 它做了什么
 
 ```
 DeepSeek Harness Host 进程
-└─ dsh-free-xianyu
+└─ dsh-free-xianyu-pro
    ├─ Host 半身 (index.js + lib/)
-   │  ├─ 内置上游 + 自动运行环境: <DSH_HOME>/dsh-free-xianyu/runtime/
+   │  ├─ 内置上游 + 自动运行环境: <DSH_HOME>/dsh-free-xianyu-pro/runtime/
    │  │  ├─ venv/    ← python -m venv + pip install（首次约 40 秒）
    │  │  └─ app/     ← 布置好的工作目录（任务/结果/日志都在这）
    │  ├─ 托管子进程: venv/python -m src.app  → http://127.0.0.1:8848
    │  ├─ 13 个 goofish_* Agent 工具
-   │  ├─ 同源 API: /api/dsh-free-xianyu/*
+   │  ├─ 同源 API: /api/dsh-free-xianyu-pro/*
    │  └─ 控制台: upstream/dist（内置）/ 有 web-ui 源码时自动重建
    └─ 浏览器半身 (client.js)
       ├─ sidebar.panellist → 左侧导航「闲鱼免费监控」图标
@@ -79,6 +79,15 @@ AI 调用链
   挑选带视觉能力的免费模型，写进运行时目录的 `.env`（备份为 `.env.bak`）。
 - **无登录态也能启动**：服务、任务列表、结果、日志、控制台都不依赖闲鱼登录态；只有真正跑抓取任务才需要。
 - **侧边栏面板**：不离开 Harness 就能看服务状态、运行环境、任务列表、结果文件、日志与 AI 配置。
+- **需求沟通页（本次新增）**：控制台左侧多了一级「需求沟通」。先把一句模糊需求说出来，AI 按轮追问
+  （型号 / 预算 / 硬性条件 / 一票否决 / 卖家画像等），确认无误后再一键生成分析标准并建任务——
+  不再"写完需求就直接出提示词"。
+- **AI 参数可调（本次新增）**：控制台「系统设置 → AI」里可配思维等级、上下文窗口、三个阶段
+  （生成分析标准 / 商品分析 / 失败重试）各自的最大输出 Token 与温度，改动即时热加载、不重启后台即生效。
+- **配置持久化**：所有 AI 参数落在运行时目录的 `.env`（写前备份 `.env.bak`），重启插件、重启机器都还在；
+  保存后调用 `POST /api/settings/ai/reload` 让新参数立刻进入请求链路。
+- **独立身份，不吃上游更新**：本包叫 `dsh-free-xianyu-pro`，与 npm 上的 `dsh-free-xianyu` 是两个包。
+  用本地目录（`link:`）安装时插件市场按包名查不到任何版本，因此既不会提示更新、也不会被覆盖。
 
 ## 上游项目
 
@@ -104,20 +113,20 @@ dsh-our-free-model 是另一个独立插件，AI 分析需要它（也可以改�
 
 ```bash
 # 从 npm 装（最短）
-dsh plugin --profile desktop add dsh-free-xianyu
+dsh plugin --profile desktop add dsh-free-xianyu-pro
 
 # 或直接从 GitHub 装：不经过 npm
-dsh plugin --profile desktop add github:Fouxiuan/dsh-free-xianyu
+dsh plugin --profile desktop add github:fromzero1501/dsh-free-xianyu-pro
 ```
 
 桌面版和被 `dsh web` 启动的 profile 都适用；`desktop` 之外的 profile 换成对应名字即可
 （如 `--profile tui`）。装完会自动写进 profile 的 `dependencies` 与 `dsh.profile.bundles`。
 
-更新：npm 方式用 `add dsh-free-xianyu@latest`；github 方式重跑同一条命令。想锁定版本：
+更新：npm 方式用 `add dsh-free-xianyu-pro@latest`；github 方式重跑同一条命令。想锁定版本：
 
 ```bash
-dsh plugin --profile desktop add dsh-free-xianyu@1.1.0
-dsh plugin --profile desktop add github:Fouxiuan/dsh-free-xianyu#<commit-sha>
+dsh plugin --profile desktop add dsh-free-xianyu-pro@2.0.0
+dsh plugin --profile desktop add github:fromzero1501/dsh-free-xianyu-pro#<commit-sha>
 ```
 
 **在 Harness 界面里装**
@@ -131,17 +140,22 @@ plugin_manager action=install_bundle target=<本仓库目录>
 **本地路径（开发时最方便，改代码立即生效）**
 
 ```bash
-dsh plugin --profile desktop add link:/absolute/path/to/dsh-free-xianyu
+dsh plugin --profile desktop add link:/absolute/path/to/dsh-free-xianyu-pro
 ```
 
 > 三种方式装到的都是同一份完整内容（含内置的 `upstream/`），功能完全一致；
 > 区别只在更新方式和是否需要联网拉取。
+>
+> **想彻底不受"插件市场提示更新"打扰**：用 `link:` 或本地目录安装。插件市场按 profile 里的
+> **包名 + registry 来源**判断更新，本地目录 / tarball / Git commit 三种来源都不参与版本查询，
+> 所以不会出现「有新版本可升级」并把你改过的代码覆盖掉。本仓库已改名为 `dsh-free-xianyu-pro`
+> （version 2.0.0），与 npm 上的 `dsh-free-xianyu` 是两个包，市场里旧包会显示"未安装"。
 
 ### 2. 首次启动会自动准备环境
 
 插件激活后自动执行一次（约 40 秒，只需一次）：
 
-1. `python -m venv` 建专属虚拟环境 → `<DSH_HOME>/dsh-free-xianyu/runtime/venv/`
+1. `python -m venv` 建专属虚拟环境 → `<DSH_HOME>/dsh-free-xianyu-pro/runtime/venv/`
 2. `pip install` 装内置的依赖清单 → 18 条声明、52 个包，含 fastapi / playwright / openai
 3. 把 `upstream/` 的源码、提示词与预构建控制台布置到工作目录 → `runtime/app/`
 
@@ -169,10 +183,10 @@ goofish_console action=status      # 控制台构建状态
 ## 项目结构
 
 运行原理可以看这张交互式架构图（点节点跳到对应源码，支持深色模式与导出）：
-[`dsh-free-xianyu-architecture.html`](dsh-free-xianyu-architecture.html)
+[`dsh-free-xianyu-pro-architecture.html`](dsh-free-xianyu-pro-architecture.html)
 
 ```
-dsh-free-xianyu/
+dsh-free-xianyu-pro/
 ├── index.js              Host 半身入口（注册工具、路由、托管后台）
 ├── client.js             浏览器半身（侧边栏图标 + 监控面板）
 ├── cordis.patch.yml      bundle 挂载行
@@ -182,12 +196,13 @@ dsh-free-xianyu/
 │   ├── frontend.js       可选的前端重建（有 web-ui 源码时）
 │   ├── gateway.js        dsh-our-free-model 网关发现与 .env 写入
 │   ├── goofish-api.js    后端 HTTP 客户端
-│   ├── routes.js         同源 API /api/dsh-free-xianyu/*
+│   ├── routes.js         同源 API /api/dsh-free-xianyu-pro/*
 │   ├── tools.js          13 个 goofish_* 工具定义
 │   ├── config.js / paths.js
 │   └── *.selftest.mjs    5 套离线自测
-├── upstream/             ★ 内置的 ai-goofish-monitor（源码 + 预构建控制台）
-├── dsh-free-xianyu-architecture.html   架构图（自包含单文件）
+├── upstream/             ★ 内置的 ai-goofish-monitor（源码 + 预构建控制台 dist/）
+├── web-ui/               ★ 控制台前端源码（Vue 3 + Vite，改了 dist 由它重建）
+├── dsh-free-xianyu-pro-architecture.html   架构图（自包含单文件）
 ├── docs/screenshots/     README 截图
 └── locale/ icon.svg
 ```
@@ -195,12 +210,18 @@ dsh-free-xianyu/
 运行时数据（不属于仓库）：
 
 ```
-<DSH_HOME>/dsh-free-xianyu/
+<DSH_HOME>/dsh-free-xianyu-pro/
 ├── runtime/venv/         插件专属虚拟环境
 ├── runtime/app/          工作目录：任务、结果、日志、登录态、.env
 ├── runtime/deps.json     依赖指纹
+├── runtime/stage.json    已布置的源码来自哪个插件版本
 └── backend.log           后台进程日志
 ```
+
+> 从旧包升级上来时，首次启动会把 `dsh-free-xianyu/` 整目录复制到 `dsh-free-xianyu-pro/`
+> （任务、结果、登录态、`.env` 全部保留，旧目录不删，确认没问题后可自行删除）。
+> `runtime/stage.json` 与当前插件版本不一致时，插件会把 `upstream/src`、`upstream/dist`、
+> `web-ui/` 重新布置一遍——所以改了后端或前端重建后，重启就会生效，不会继续跑旧副本。
 
 ## 配置
 
@@ -222,6 +243,25 @@ dsh-free-xianyu/
 | `buildFrontend` | `true` | 是否管理前端构建（关掉则完全不碰 `web-ui/`、`dist/`） |
 | `autoBuildFrontend` | `true` | 启后台前自动补齐/重建 `dist/` |
 | `frontendInstall` | `true` | 缺 `web-ui/node_modules` 时自动 `npm install` |
+
+### AI 参数（写在运行时目录的 `.env`）
+
+控制台「系统设置 → AI」与这些环境变量是一对一关系；也可以直接改 `.env` 后调 `POST /api/settings/ai/reload`。
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `AI_REASONING_EFFORT` | 空 | 思维等级：`minimal` / `low` / `medium` / `high`；空 = 不干预。只在 chat/completions 模式作为 `extra_body.reasoning_effort` 下发，网关不认时自动降级重试 |
+| `AI_CONTEXT_WINDOW` | `0` | 上下文窗口（token）；`0` = 不裁剪。设了就按"保留 system + 从最新往前装"裁剪历史消息 |
+| `AI_MAX_OUTPUT_TOKENS_CRITERIA` | `8192` | 生成分析标准阶段的最大输出 |
+| `AI_MAX_OUTPUT_TOKENS_ANALYSIS` | `4000` | 商品分析阶段的最大输出 |
+| `AI_MAX_OUTPUT_TOKENS_RETRY` | `4000` | 失败重试阶段的最大输出 |
+| `AI_TEMPERATURE_CRITERIA` | `0.5` | 生成分析标准的温度 |
+| `AI_TEMPERATURE_ANALYSIS` | `0.1` | 商品分析的温度 |
+| `AI_TEMPERATURE_RETRY` | `0.05` | 失败重试的温度 |
+| `ENABLE_THINKING` | `false` | 开思考模式（此前该开关的语义是反的，已修正：关掉时才发 `enable_thinking: false`） |
+| `ENABLE_RESPONSE_FORMAT` | `true` | 是否要求 JSON 输出 |
+
+空值或非法值一律回落到默认，不会因为写坏 `.env` 让后台起不来。
 
 ## Agent 工具
 
@@ -266,6 +306,12 @@ dsh-free-xianyu/
 
 - **侧边栏面板**：左侧「闲鱼免费监控」→ 服务状态与启停、完整控制台入口、AI 模型下拉、任务列表
   （运行/停止/看日志）、结果文件。每 5 秒自动刷新。
+- **需求沟通页**：控制台左侧「需求沟通」→ 写下想买什么（可填类目、追问轮数），点「开始追问」，
+  AI 一轮问几个关键问题；逐轮回答后它会把需求收敛成一段"需求说明"，你可以直接编辑。
+  满意后填任务名与关键词，点「创建监控任务」，走的就是原来的 AI 生成分析标准链路。
+- **AI 参数**：控制台「系统设置 → AI」→ 上方是地址 / Key / 模型 / 代理，下方是思维等级、上下文窗口、
+  三个阶段的最大输出 Token 与温度、三个开关，以及一行"当前生效"摘要（模型 / 第几次加载 / 客户端是否就绪）。
+  点「保存」立即生效（调 `/api/settings/ai/reload` 热加载），点「重新加载运行时」只是重读 `.env`。
 - **完整 Vue 控制台**：`http://127.0.0.1:8848/`（端口取 `serverPort`）。内置了预构建版本，
   装完直接能开；任务、结果、日志、设置都在这里。
 - **对话里**：直接说「建一个监控 MacBook Air M1、2500-3500 的任务并跑一次」，模型会调用对应工具。
@@ -314,14 +360,14 @@ AI 模型、网关端口，以及启动/停止/构建前端三个动作。
   （`connection.requestRejection`），不额外暴露到局域网。
 - 网关 Key 只写进运行时目录的 `.env`，插件的状态接口只返回掩码。
 - 本插件**不修改** dsh-our-free-model 的设置；开启网关要你在它自己的设置页操作。
-- 虚拟环境与工作目录都在 `<DSH_HOME>/dsh-free-xianyu/` 下，不写入系统 Python、不改 `upstream/`。
+- 虚拟环境与工作目录都在 `<DSH_HOME>/dsh-free-xianyu-pro/` 下，不写入系统 Python、不改 `upstream/`。
 
 ## 常见问题
 
 **后台报「Python runtime is not ready」/「backend stopped before becoming healthy」？**
 多半是没找到可用的 Python 3.10+ 解释器（或 venv 没建完）。`goofish_runtime action=status`
 会返回 `interpreter` 和 `triedInterpreters`，直接说明试过哪些命令、各自为什么不可用；
-`<DSH_HOME>/dsh-free-xianyu/backend.log` 里也能看到同样的失败原因。
+`<DSH_HOME>/dsh-free-xianyu-pro/backend.log` 里也能看到同样的失败原因。
 把 `pythonPath` 填成解释器绝对路径（例如 `/opt/homebrew/bin/python3`）再
 `goofish_runtime action=setup` 即可；留空则继续自动探测。
 
@@ -336,12 +382,12 @@ AI 模型、网关端口，以及启动/停止/构建前端三个动作。
 
 **跑任务报「未找到登录状态文件」？**
 闲鱼登录态还没有。用 `upstream/chrome-extension/` 导出一次 JSON，放进
-`<DSH_HOME>/dsh-free-xianyu/runtime/app/state/`。**这不是启动失败**——服务、面板、结果、日志
+`<DSH_HOME>/dsh-free-xianyu-pro/runtime/app/state/`。**这不是启动失败**——服务、面板、结果、日志
 在无登录态时都正常。
 
 **抓取报浏览器相关错误？**
 上游默认走系统 Chrome / Edge；两者都没有时安装 Playwright 浏览器：
-`<DSH_HOME>/dsh-free-xianyu/runtime/venv/Scripts/python -m playwright install chromium`。
+`<DSH_HOME>/dsh-free-xianyu-pro/runtime/venv/Scripts/python -m playwright install chromium`。
 
 **升级插件后数据会丢吗？**
 不会。重新部署只覆盖 `runtime/app/` 里的**代码**（`src/`、`spider_v2.py`、`dist/`），
@@ -359,8 +405,8 @@ pnpm，需要机器上有 pnpm；桌面版自带一份，`dsh web` 启动的场�
 同一个包不能同时有两种来源。先移除再装：
 
 ```bash
-dsh plugin --profile desktop remove dsh-free-xianyu
-dsh plugin --profile desktop add github:Fouxiuan/dsh-free-xianyu
+dsh plugin --profile desktop remove dsh-free-xianyu-pro
+dsh plugin --profile desktop add github:Fouxiuan/dsh-free-xianyu-pro
 ```
 
 ## 开发与自测

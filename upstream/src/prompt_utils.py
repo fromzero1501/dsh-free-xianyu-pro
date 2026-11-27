@@ -6,6 +6,10 @@ from typing import Awaitable, Callable, Optional
 
 import aiofiles
 
+from src.infrastructure.ai_runtime import (
+    DEFAULT_MAX_OUTPUT_TOKENS,
+    STAGE_CRITERIA as CRITERIA_STAGE,
+)
 from src.infrastructure.external.ai_client import AIClient
 
 # The meta-prompt to instruct the AI
@@ -35,8 +39,9 @@ META_PROMPT_TEMPLATE = """
 """
 
 ProgressCallback = Callable[[str, str], Awaitable[None]]
-# 参考标准大约一千多 token。思考模型还会先输出推理，800 会把正文截掉。
-CRITERIA_MAX_OUTPUT_TOKENS = 8192
+# 参考标准大约一千多 token。思考模型还会先输出推理，预算给小了会把正文截掉。
+# 实际取值来自 ai_runtime 的「生成分析标准」路径配置，这里只保留默认值常量供外部引用。
+CRITERIA_MAX_OUTPUT_TOKENS = DEFAULT_MAX_OUTPUT_TOKENS[CRITERIA_STAGE]
 _THINK_BLOCK_RE = re.compile(
     r"<(?:think|thinking)>.*?</(?:think|thinking)>",
     re.IGNORECASE | re.DOTALL,
@@ -78,11 +83,11 @@ def _strip_reasoning_blocks(text: str) -> str:
 async def _request_generated_text(ai_client: AIClient, prompt: str) -> str:
     print("正在调用AI生成新的分析标准，请稍候...")
     try:
+        # 温度与输出预算走「生成分析标准」路径的运行时配置
         generated_text = await ai_client._call_ai(
             [{"role": "user", "content": prompt}],
-            temperature=0.5,
-            max_output_tokens=CRITERIA_MAX_OUTPUT_TOKENS,
             enable_json_output=False,
+            stage=CRITERIA_STAGE,
         )
     except Exception as exc:
         print(f"调用 OpenAI API 时出错: {exc}")

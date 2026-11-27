@@ -5,6 +5,10 @@ node_modules/
 .env.bak
 *.log
 
+# Python bytecode from local smoke runs
+__pycache__/
+*.pyc
+
 # The vendored console build is part of the package, not local output
 !upstream/dist/
 

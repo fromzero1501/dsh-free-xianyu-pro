@@ -118,7 +118,7 @@ check('npm files whitelist covers everything the plugin needs', () => {
 
 check('repository metadata points at the public repo', () => {
   const url = pkg.repository?.url ?? ''
-  if (!url.includes('github.com/Fouxiuan/dsh-free-xianyu')) throw new Error(`unexpected repository URL: ${url}`)
+  if (!url.includes('github.com/fromzero1501/dsh-free-xianyu-pro')) throw new Error(`unexpected repository URL: ${url}`)
   return url
 })
 

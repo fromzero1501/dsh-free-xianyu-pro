@@ -2,13 +2,14 @@
 设置管理路由
 """
 import os
-from typing import Optional
+from typing import Any, Optional, Union
 
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from src.api.dependencies import get_process_service
+from src.infrastructure.ai_runtime import runtime
 from src.infrastructure.config.env_manager import env_manager
 from src.infrastructure.config.settings import (
     AISettings,
@@ -99,13 +100,36 @@ class NotificationTestRequest(BaseModel):
 
 
 class AISettingsModel(BaseModel):
-    """AI设置模型"""
+    """AI设置模型
+
+    数值型字段同时接受数字与字符串：空字符串表示「清空该项，回落到内置默认」。
+    """
 
     OPENAI_API_KEY: Optional[str] = None
     OPENAI_BASE_URL: Optional[str] = None
     OPENAI_MODEL_NAME: Optional[str] = None
     SKIP_AI_ANALYSIS: Optional[bool] = None
     PROXY_URL: Optional[str] = None
+    AI_DEBUG_MODE: Optional[bool] = None
+    ENABLE_THINKING: Optional[bool] = None
+    ENABLE_RESPONSE_FORMAT: Optional[bool] = None
+    AI_REASONING_EFFORT: Optional[str] = None
+    AI_CONTEXT_WINDOW: Optional[Union[int, str]] = None
+    AI_MAX_OUTPUT_TOKENS_CRITERIA: Optional[Union[int, str]] = None
+    AI_MAX_OUTPUT_TOKENS_ANALYSIS: Optional[Union[int, str]] = None
+    AI_MAX_OUTPUT_TOKENS_RETRY: Optional[Union[int, str]] = None
+    AI_TEMPERATURE_CRITERIA: Optional[Union[float, str]] = None
+    AI_TEMPERATURE_ANALYSIS: Optional[Union[float, str]] = None
+    AI_TEMPERATURE_RETRY: Optional[Union[float, str]] = None
+
+
+def _env_text(value: Any) -> str:
+    """把模型值写成 .env 文本：布尔转 true/false，浮点去掉多余零。"""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float):
+        return f"{value:g}"
+    return str(value)
 
 
 class RotationSettingsModel(BaseModel):
@@ -256,33 +280,57 @@ async def get_system_status(
 
 @router.get("/ai")
 async def get_ai_settings():
+    snapshot = runtime.snapshot()
+    max_tokens = snapshot["max_output_tokens"]
+    temperatures = snapshot["temperature"]
     return {
-        "OPENAI_BASE_URL": env_manager.get_value("OPENAI_BASE_URL", ""),
-        "OPENAI_MODEL_NAME": env_manager.get_value("OPENAI_MODEL_NAME", ""),
-        "SKIP_AI_ANALYSIS": env_manager.get_value("SKIP_AI_ANALYSIS", "false").lower() == "true",
+        # 旧字段保持原样，老前端不受影响
+        "OPENAI_BASE_URL": snapshot["base_url"],
+        "OPENAI_MODEL_NAME": snapshot["model"],
+        "SKIP_AI_ANALYSIS": snapshot["skip_analysis"],
         "PROXY_URL": env_manager.get_value("PROXY_URL", ""),
+        # 新增可配项
+        "OPENAI_API_KEY_SET": bool(env_manager.get_value("OPENAI_API_KEY", "")),
+        "AI_DEBUG_MODE": snapshot["debug_mode"],
+        "ENABLE_THINKING": snapshot["enable_thinking"],
+        "ENABLE_RESPONSE_FORMAT": snapshot["enable_response_format"],
+        "AI_REASONING_EFFORT": snapshot["reasoning_effort"],
+        "AI_CONTEXT_WINDOW": snapshot["context_window"],
+        "AI_MAX_OUTPUT_TOKENS_CRITERIA": max_tokens["criteria"],
+        "AI_MAX_OUTPUT_TOKENS_ANALYSIS": max_tokens["analysis"],
+        "AI_MAX_OUTPUT_TOKENS_RETRY": max_tokens["retry"],
+        "AI_TEMPERATURE_CRITERIA": temperatures["criteria"],
+        "AI_TEMPERATURE_ANALYSIS": temperatures["analysis"],
+        "AI_TEMPERATURE_RETRY": temperatures["retry"],
+        "runtime": snapshot,
     }
 
 
 @router.put("/ai")
 async def update_ai_settings(settings: AISettingsModel):
-    updates = {}
-    if settings.OPENAI_API_KEY is not None:
-        updates["OPENAI_API_KEY"] = settings.OPENAI_API_KEY
-    if settings.OPENAI_BASE_URL is not None:
-        updates["OPENAI_BASE_URL"] = settings.OPENAI_BASE_URL
-    if settings.OPENAI_MODEL_NAME is not None:
-        updates["OPENAI_MODEL_NAME"] = settings.OPENAI_MODEL_NAME
-    if settings.SKIP_AI_ANALYSIS is not None:
-        updates["SKIP_AI_ANALYSIS"] = str(settings.SKIP_AI_ANALYSIS).lower()
-    if settings.PROXY_URL is not None:
-        updates["PROXY_URL"] = settings.PROXY_URL
+    payload = model_dump(settings, exclude_unset=True)
+    updates = {
+        key: _env_text(value)
+        for key, value in payload.items()
+        if value is not None
+    }
 
-    success = env_manager.update_values(updates)
-    if not success:
-        raise HTTPException(status_code=500, detail="更新AI设置失败")
+    if updates:
+        success = env_manager.update_values(updates)
+        if not success:
+            raise HTTPException(status_code=500, detail="更新AI设置失败")
+
+    # 立即生效：重新读取 .env 并重建客户端，不需要重启服务
+    snapshot = runtime.reload()
     _reload_env()
-    return {"message": "AI设置已成功更新"}
+    return {"message": "AI设置已成功更新", "runtime": snapshot}
+
+
+@router.post("/ai/reload")
+async def reload_ai_settings():
+    """把 .env 中的 AI 参数重新读入内存（含重建客户端），用于外部改文件后热加载。"""
+    snapshot = runtime.reload()
+    return {"message": "AI 运行时配置已重新加载", "runtime": snapshot}
 
 
 @router.post("/ai/test")
