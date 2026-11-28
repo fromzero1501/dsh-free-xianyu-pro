@@ -76,7 +76,8 @@ def _build_query_conditions(
 def _sort_expression(sort_by: str, sort_order: str) -> str:
     column = SORT_COLUMN_MAP.get(sort_by, SORT_COLUMN_MAP["crawl_time"])
     direction = "ASC" if sort_order == "asc" else "DESC"
-    return f"(CASE WHEN status = 'active' THEN 0 ELSE 1 END), {column} {direction}, id {direction}"
+    # 屏蔽（hidden）条目不改变排序位置：勾选「显示已屏蔽结果」时它们仍留在原来的位次。
+    return f"{column} {direction}, id {direction}"
 
 
 def _load_blacklist_keywords_from_conn(conn, filename: str) -> list[str]:
