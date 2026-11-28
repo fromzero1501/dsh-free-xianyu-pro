@@ -71,6 +71,7 @@ function formatMarketDate(value?: string): string {
 
 const marketRecentDate = computed(() => formatMarketDate(marketPrice.value?.recent_date))
 const marketLowDate = computed(() => formatMarketDate(marketPrice.value?.low_date))
+const marketHidden = computed(() => Boolean(marketPrice.value?.skipped))
 
 const expanded = ref(false)
 const introExpanded = ref(false)
@@ -204,7 +205,7 @@ const introExpanded = ref(false)
       </div>
 
       <!-- 市场价位（什么值得买前 5 个商品） -->
-      <div class="mt-3 grid grid-cols-2 gap-3">
+      <div v-if="!marketHidden" class="mt-3 grid grid-cols-2 gap-3">
         <div class="bg-indigo-50/60 p-2.5 rounded-xl border border-indigo-100/70">
           <div class="flex items-center gap-1.5 text-[10px] font-medium text-indigo-400 mb-1">
             <Store class="w-3 h-3" /> {{ t('results.card.marketRecent') }}

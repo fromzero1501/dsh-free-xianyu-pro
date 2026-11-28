@@ -8,6 +8,18 @@ import {
 const STORAGE_KEY = 'xianyu.showXianyuPrice'
 const BATCH_SIZE = 5
 
+// 服务/配件类帖子（同城安装、维修、租赁、教程…）没有市场比价意义，前端先挡掉，不占批次
+const SERVICE_WORDS = [
+  '维修', '安装', '上门', '服务', '教程', '说明书', '配件', '租赁', '出租', '招租',
+  '换购', '回收', '批发', '定制', '代购', '加盟', '培训', '课程', '咨询', '师傅',
+  '贴膜', '刷机',
+]
+
+function looksLikeService(text: string): boolean {
+  const head = text.slice(0, 40)
+  return SERVICE_WORDS.some((word) => head.includes(word))
+}
+
 function readShowXianyuPrice(): boolean {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -63,6 +75,10 @@ export function useMarketPrice() {
       if (!key || query.length < 2) return
       if (requested.has(key)) return
       requested.add(key)
+      if (looksLikeService(query)) {
+        prices[key] = { skipped: 'service' }
+        return
+      }
       queue.push({ key, query, brand: (item.brand || '').trim() })
       queued = true
     })

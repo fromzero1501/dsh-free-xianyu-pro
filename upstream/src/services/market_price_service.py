@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import quote
 
+from src.services.title_relevance import SERVICE_WORDS
+
 CACHE_FILE = Path("data") / "market_price_cache.json"
 CACHE_TTL_SECONDS = 6 * 3600
 MAX_QUERIES_PER_CALL = 5
@@ -30,6 +32,24 @@ _DATE_RE = re.compile(r"\b(\d{2})-(\d{2})-(\d{2})\b")
 _PLATFORM_HINTS = ("京东", "天猫", "淘宝", "拼多多", "苏宁", "唯品会", "亚马逊", "考拉", "抖音", "网易严选", "小米有品")
 
 _INIT_SCRIPT = "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
+
+# 服务/配件类帖子没有市场比价意义（同城安装、维修、租赁、教程…），直接跳过，不开浏览器
+_SKIP_QUERY_WORDS = tuple(SERVICE_WORDS)
+
+
+def skip_reason(query: str) -> str:
+    """判断一条查询是否值得去什么值得买比价。
+
+    返回空串表示值得比价；否则返回跳过原因（也是给前端的标记）。
+    """
+    text = (query or "").strip()
+    if len(text) < 2:
+        return "query-too-short"
+    head = text[:40]
+    for word in _SKIP_QUERY_WORDS:
+        if word in head:
+            return f"service:{word}"
+    return ""
 
 _EXTRACT_JS = """
 () => {
@@ -135,6 +155,10 @@ def _fetch_sync(queries: Iterable[Dict[str, str]]) -> Dict[str, Dict[str, Any]]:
             key = entry["key"]
             query = entry["query"]
             brand = entry.get("brand", "")
+            reason = skip_reason(query)
+            if reason:
+                results[key] = {"skipped": reason, "samples": [], "query": query, "brand": brand}
+                continue
             url = (
                 "https://search.smzdm.com/?s="
                 + quote(query)
@@ -195,6 +219,10 @@ def get_market_prices(entries: List[Dict[str, str]], *, force: bool = False) -> 
     pending: List[Dict[str, str]] = []
     for entry in entries[:MAX_QUERIES_PER_CALL]:
         key = entry["key"]
+        reason = skip_reason(entry.get("query", ""))
+        if reason:
+            out[key] = {"skipped": reason, "samples": [], "cached": False}
+            continue
         cache_key = _cache_key(entry.get("query", ""), entry.get("brand", ""))
         cached = cache.get(cache_key)
         if (

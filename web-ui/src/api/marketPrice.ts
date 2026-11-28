@@ -19,6 +19,7 @@ export interface MarketPriceResult {
   updated_at?: number
   cached?: boolean
   error?: string
+  skipped?: string
 }
 
 export interface MarketPriceQuery {
