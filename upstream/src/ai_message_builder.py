@@ -21,6 +21,9 @@ def build_analysis_text_prompt(
         "配置、成色、附件、卖家信息综合判断性价比。"
         "你可以额外输出可选字段 value_score(0-100) 和 value_summary，"
         "但必须保留原有 is_recommended/reason 等字段。\n"
+        "另外请附带三个用于卡片展示的字段：product_name（把商品标题提炼成不超过 20 字的规范商品名，包含品牌与型号），"
+        "product_brand（品牌名，取不到就留空字符串），"
+        "product_intro（不超过 60 字的商品人话简介，说清是什么、适合谁）。\n"
     )
     return f"""请基于你的专业知识和我的要求，分析以下完整的商品JSON数据：
 

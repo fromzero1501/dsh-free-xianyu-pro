@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useResults } from '@/composables/useResults'
+import { useMarketPrice } from '@/composables/useMarketPrice'
+import { Switch } from '@/components/ui/switch'
 import ResultsFilterBar from '@/components/results/ResultsFilterBar.vue'
 import ResultsGrid from '@/components/results/ResultsGrid.vue'
 import ResultsInsightsPanel from '@/components/results/ResultsInsightsPanel.vue'
@@ -41,6 +43,23 @@ const {
 const isDeleteDialogOpen = ref(false)
 const isBlacklistDialogOpen = ref(false)
 const blacklistDraft = ref('')
+
+const { enqueue: enqueueMarketPrices, showXianyuPrice, setShowXianyuPrice } = useMarketPrice()
+
+watch(
+  results,
+  (items) => {
+    if (!Array.isArray(items) || items.length === 0) return
+    enqueueMarketPrices(
+      items.map((item) => ({
+        key: item.商品信息.商品ID,
+        query: String(item.ai_analysis?.product_name || item.商品信息.商品标题 || '').slice(0, 40),
+        brand: String(item.ai_analysis?.product_brand || ''),
+      })),
+    )
+  },
+  { immediate: true },
+)
 
 const selectedTaskLabel = computed(() => {
   if (!selectedFile.value || fileOptions.value.length === 0) return null
@@ -129,9 +148,18 @@ async function handleSaveBlacklistRules() {
 
 <template>
   <div>
-    <h1 class="text-2xl font-bold text-gray-800 mb-6">
-      {{ t('results.title') }}
-    </h1>
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-2xl font-bold text-gray-800">
+        {{ t('results.title') }}
+      </h1>
+      <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+        <Switch
+          :model-value="showXianyuPrice"
+          @update:model-value="(value: boolean) => setShowXianyuPrice(Boolean(value))"
+        />
+        <span>{{ t('results.toggleXianyuPrice') }}</span>
+      </label>
+    </div>
 
     <div v-if="error" class="app-alert-error mb-4" role="alert">
       <strong class="font-bold">{{ t('common.error') }}</strong>

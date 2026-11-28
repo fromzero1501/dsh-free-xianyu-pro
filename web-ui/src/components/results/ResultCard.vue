@@ -10,8 +10,9 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import Badge from '@/components/ui/badge/Badge.vue'
-import { ExternalLink, TrendingUp, TrendingDown, Info, User, Clock, CheckCircle2, XCircle, AlertCircle, EyeOff, Eye } from 'lucide-vue-next'
+import { ExternalLink, TrendingUp, TrendingDown, Info, User, Clock, CheckCircle2, XCircle, AlertCircle, EyeOff, Eye, Store } from 'lucide-vue-next'
 import { formatDateTime } from '@/i18n'
+import { useMarketPrice } from '@/composables/useMarketPrice'
 
 interface Props {
   item: ResultItem
@@ -22,6 +23,7 @@ const emit = defineEmits<{
   (e: 'toggle-block', item: ResultItem): void
 }>()
 const { t } = useI18n()
+const { priceFor, showXianyuPrice } = useMarketPrice()
 
 const info = props.item.商品信息
 const seller = props.item.卖家信息
@@ -49,7 +51,20 @@ const hiddenLabel = computed(() => {
   return t('results.card.hidden')
 })
 
+const aiName = computed(() => String(ai?.product_name || '').trim())
+const aiIntro = computed(() => String(ai?.product_intro || '').trim())
+const marketPrice = computed(() => priceFor(info.商品ID))
+const marketRecent = computed(() => {
+  const value = marketPrice.value?.recent_price
+  return typeof value === 'number' ? `¥${value}` : '—'
+})
+const marketLow = computed(() => {
+  const value = marketPrice.value?.low_price
+  return typeof value === 'number' ? `¥${value}` : '—'
+})
+
 const expanded = ref(false)
+const introExpanded = ref(false)
 </script>
 
 <template>
@@ -73,7 +88,7 @@ const expanded = ref(false)
         <Badge v-if="isRecommended && !isHidden" variant="default" class="bg-emerald-500/90 backdrop-blur-md border-none shadow-sm">
           {{ t('results.card.curated') }}
         </Badge>
-        <Badge v-if="isRuleHidden" variant="secondary" class="bg-slate-900/75 text-white border-none backdrop-blur-md shadow-sm">
+        <Badge v-if="isRuleHidden" variant="secondary" class="bg-slate-900/75 text-white border-none backdrop-blur-md shadow-md">
           {{ t('results.card.blacklisted') }}
         </Badge>
       </div>
@@ -100,18 +115,26 @@ const expanded = ref(false)
       </div>
     </div>
 
-    <CardHeader class="p-4 pb-2">
-      <div class="flex justify-between items-start gap-3">
-        <CardTitle class="text-base font-semibold text-slate-800 line-clamp-2 leading-snug flex-grow h-10">
-          <a :href="info.商品链接" target="_blank" rel="noopener noreferrer" class="hover:text-primary transition-colors">
-            {{ info.商品标题 }}
-          </a>
-        </CardTitle>
-      </div>
+    <CardHeader class="p-4 pb-1">
+      <!-- AI 提炼的商品名在价格上方 -->
+      <CardTitle class="text-base font-semibold text-slate-800 line-clamp-2 leading-snug">
+        <a :href="info.商品链接" target="_blank" rel="noopener noreferrer" class="hover:text-primary transition-colors">
+          {{ aiName || info.商品标题 }}
+        </a>
+      </CardTitle>
       <div class="flex items-baseline gap-1 mt-2">
         <span class="text-2xl font-bold text-rose-600 tracking-tight">{{ info.当前售价 }}</span>
         <span v-if="info['商品原价']" class="text-xs text-slate-400 line-through mb-1">{{ info['商品原价'] }}</span>
       </div>
+      <!-- 商品介绍在价格下方 -->
+      <p
+        v-if="aiIntro"
+        class="mt-1.5 text-xs leading-relaxed text-slate-500"
+        :class="{ 'line-clamp-2': !introExpanded }"
+        @click="introExpanded = !introExpanded"
+      >
+        {{ aiIntro }}
+      </p>
     </CardHeader>
 
     <CardContent class="p-4 pt-2 flex-grow">
@@ -127,10 +150,10 @@ const expanded = ref(false)
              <span class="text-sm font-black" :class="recommendationStatus.text">{{ matchScore }}%</span>
           </div>
         </div>
-        
+
         <div class="w-full h-1.5 bg-white/50 rounded-full overflow-hidden mb-3">
-          <div 
-            class="h-full transition-all duration-1000 ease-out rounded-full" 
+          <div
+            class="h-full transition-all duration-1000 ease-out rounded-full"
             :class="recommendationStatus.color"
             :style="{ width: `${matchScore}%` }"
           ></div>
@@ -139,11 +162,11 @@ const expanded = ref(false)
         <p class="text-xs leading-relaxed text-slate-600" :class="{ 'line-clamp-2': !expanded }">
            {{ ai?.reason || t('results.card.analyzing') }}
         </p>
-        
+
         <button
           type="button"
           v-if="ai?.reason && ai.reason.length > 50"
-          @click="expanded = !expanded" 
+          @click="expanded = !expanded"
           class="mt-1 text-[10px] font-bold uppercase text-primary/70 hover:text-primary transition-colors flex items-center gap-1"
         >
           {{ expanded ? t('results.card.collapse') : t('results.card.expand') }}
@@ -151,11 +174,11 @@ const expanded = ref(false)
         </button>
       </div>
 
-      <!-- Price Stats Grid -->
-      <div v-if="priceInsight?.observation_count" class="mt-4 grid grid-cols-2 gap-3">
+      <!-- 闲鱼价位（可隐藏） -->
+      <div v-if="showXianyuPrice && priceInsight?.observation_count" class="mt-4 grid grid-cols-2 gap-3">
         <div class="bg-slate-50/50 p-2.5 rounded-xl border border-slate-100/50 group/stat">
           <div class="flex items-center gap-1.5 text-[10px] font-medium text-slate-400 mb-1">
-            <TrendingUp class="w-3 h-3" /> {{ t('results.card.marketAvg') }}
+            <TrendingUp class="w-3 h-3" /> {{ t('results.card.xianyuMarketAvg') }}
           </div>
           <div class="text-sm font-bold text-slate-700">
             {{ priceInsight.market_avg_price ? `¥${priceInsight.market_avg_price}` : '—' }}
@@ -163,11 +186,27 @@ const expanded = ref(false)
         </div>
         <div class="bg-slate-50/50 p-2.5 rounded-xl border border-slate-100/50">
           <div class="flex items-center gap-1.5 text-[10px] font-medium text-slate-400 mb-1">
-            <TrendingDown class="w-3 h-3" /> {{ t('results.card.historicalLow') }}
+            <TrendingDown class="w-3 h-3" /> {{ t('results.card.xianyuHistoricalLow') }}
           </div>
           <div class="text-sm font-bold text-slate-700">
             {{ priceInsight.min_price ? `¥${priceInsight.min_price}` : '—' }}
           </div>
+        </div>
+      </div>
+
+      <!-- 市场价位（什么值得买前 5 个商品） -->
+      <div class="mt-3 grid grid-cols-2 gap-3">
+        <div class="bg-indigo-50/60 p-2.5 rounded-xl border border-indigo-100/70">
+          <div class="flex items-center gap-1.5 text-[10px] font-medium text-indigo-400 mb-1">
+            <Store class="w-3 h-3" /> {{ t('results.card.marketRecent') }}
+          </div>
+          <div class="text-sm font-bold text-indigo-700">{{ marketRecent }}</div>
+        </div>
+        <div class="bg-indigo-50/60 p-2.5 rounded-xl border border-indigo-100/70">
+          <div class="flex items-center gap-1.5 text-[10px] font-medium text-indigo-400 mb-1">
+            <TrendingDown class="w-3 h-3" /> {{ t('results.card.marketLow') }}
+          </div>
+          <div class="text-sm font-bold text-indigo-700">{{ marketLow }}</div>
         </div>
       </div>
     </CardContent>

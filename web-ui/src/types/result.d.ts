@@ -41,6 +41,9 @@ export interface AiAnalysis {
   keyword_hit_count?: number;
   value_score?: number;
   value_summary?: string;
+  product_name?: string;
+  product_brand?: string;
+  product_intro?: string;
   prompt_version?: string;
   risk_tags?: string[];
   criteria_analysis?: Record<string, any>;

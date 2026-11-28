@@ -18,6 +18,7 @@ from src.api.routes import (
     websocket,
     accounts,
     interview,
+    market_price,
 )
 from src.api.dependencies import (
     set_process_service,
@@ -114,6 +115,7 @@ app.include_router(login_state.router)
 app.include_router(websocket.router)
 app.include_router(accounts.router)
 app.include_router(interview.router)
+app.include_router(market_price.router)
 
 # 挂载静态文件
 # 旧的静态文件目录（用于截图等）
