@@ -44,24 +44,42 @@ const isDeleteDialogOpen = ref(false)
 const isBlacklistDialogOpen = ref(false)
 const blacklistDraft = ref('')
 
-const { enqueue: enqueueMarketPrices, showXianyuPrice, setShowXianyuPrice } = useMarketPrice()
+const {
+  enqueue: enqueueMarketPrices,
+  refresh: refreshMarketPrices,
+  isRefreshing: isMarketRefreshing,
+  showXianyuPrice,
+  setShowXianyuPrice,
+} = useMarketPrice()
+
+function buildMarketQueries(items: typeof results.value) {
+  return (Array.isArray(items) ? items : [])
+    .map((item) => {
+      const aiName = String(item.ai_analysis?.product_name || '').trim()
+      // 有 AI 商品名就用它比价；没有就退回任务关键词（闲鱼原始长标题搜出来的都是杂货）
+      const query = aiName || String(item.搜索关键字 || '').trim()
+      return {
+        key: String(item.商品信息.商品ID || ''),
+        query: query.slice(0, 40),
+        brand: String(item.ai_analysis?.product_brand || ''),
+      }
+    })
+    .filter((entry) => entry.key && entry.query.length >= 2)
+}
+
+function handleRefreshMarketPrices() {
+  const queries = buildMarketQueries(results.value)
+  if (queries.length === 0) return
+  refreshMarketPrices(queries)
+  toast({ title: t('results.market.refreshing'), description: t('results.market.refreshingHint') })
+}
 
 watch(
   results,
   (items) => {
     if (!Array.isArray(items) || items.length === 0) return
-    enqueueMarketPrices(
-      items.map((item) => {
-        const aiName = String(item.ai_analysis?.product_name || '').trim()
-        // 有 AI 商品名就用它比价；没有就退回任务关键词（闲鱼原始长标题搜出来的都是杂货）
-        const query = aiName || String(item.搜索关键字 || '').trim()
-        return {
-          key: item.商品信息.商品ID,
-          query: query.slice(0, 40),
-          brand: String(item.ai_analysis?.product_brand || ''),
-        }
-      }),
-    )
+    // 页面加载只读后端缓存，不会触发抓取；要真实取数用「获取站外价位」按钮
+    enqueueMarketPrices(buildMarketQueries(items))
   },
   { immediate: true },
 )
@@ -157,13 +175,23 @@ async function handleSaveBlacklistRules() {
       <h1 class="text-2xl font-bold text-gray-800">
         {{ t('results.title') }}
       </h1>
-      <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
-        <Switch
-          :model-value="showXianyuPrice"
-          @update:model-value="(value: boolean) => setShowXianyuPrice(Boolean(value))"
-        />
-        <span>{{ t('results.toggleXianyuPrice') }}</span>
-      </label>
+      <div class="flex flex-wrap items-center gap-3">
+        <Button
+          variant="outline"
+          size="sm"
+          :disabled="isMarketRefreshing()"
+          @click="handleRefreshMarketPrices"
+        >
+          {{ isMarketRefreshing() ? t('results.market.refreshing') : t('results.market.refresh') }}
+        </Button>
+        <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+          <Switch
+            :model-value="showXianyuPrice"
+            @update:model-value="(value: boolean) => setShowXianyuPrice(Boolean(value))"
+          />
+          <span>{{ t('results.toggleXianyuPrice') }}</span>
+        </label>
+      </div>
     </div>
 
     <div v-if="error" class="app-alert-error mb-4" role="alert">

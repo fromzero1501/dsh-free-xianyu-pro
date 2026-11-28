@@ -201,6 +201,11 @@ const enUS = {
       noTrend: 'No trend data to render yet',
     },
     toggleXianyuPrice: 'Show Xianyu prices',
+    market: {
+      refresh: 'Fetch market prices',
+      refreshing: 'Fetching market prices…',
+      refreshingHint: 'Opens a background browser and queries SMZDM item by item, then caches the result.',
+    },
     card: {
       curated: 'Curated',
       strongRecommend: 'Strong Buy',
@@ -215,6 +220,11 @@ const enUS = {
       xianyuHistoricalLow: 'Xianyu Historical Low',
       marketRecent: 'Latest Price',
       marketLow: 'Historical Low',
+      marketNoMatch: 'No match found',
+      marketPending: 'Not fetched',
+      marketFetch: 'Fetch',
+      marketFetching: 'Fetching…',
+      marketDateUnknown: 'Date unknown',
       anonymous: 'Anonymous',
       detail: 'Open',
       hidden: 'Hidden',

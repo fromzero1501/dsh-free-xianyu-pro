@@ -16,9 +16,11 @@ export interface MarketPriceResult {
   recent_date?: string
   low_date?: string
   samples?: MarketPriceSample[]
-  matched_by?: 'brand' | 'keyword' | 'loose'
+  matched_by?: 'brand' | 'model' | 'keyword' | 'loose'
   updated_at?: number
   cached?: boolean
+  stale?: boolean
+  pending?: boolean
   error?: string
   skipped?: string
 }
@@ -29,15 +31,21 @@ export interface MarketPriceQuery {
   brand?: string
 }
 
+export type MarketPriceMode = 'cache' | 'refresh'
+
 export async function lookupMarketPrices(
   items: MarketPriceQuery[],
-  force = false,
+  options: { force?: boolean; mode?: MarketPriceMode } = {},
 ): Promise<Record<string, MarketPriceResult>> {
   if (items.length === 0) return {}
   const data = await http('/api/market-price/lookup', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items, force }),
+    body: JSON.stringify({
+      items,
+      force: options.force === true,
+      mode: options.mode || 'cache',
+    }),
   })
   return (data?.results || {}) as Record<string, MarketPriceResult>
 }

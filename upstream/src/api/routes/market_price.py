@@ -19,6 +19,8 @@ class MarketPriceItem(BaseModel):
 class MarketPriceRequest(BaseModel):
     items: List[MarketPriceItem]
     force: bool = False
+    # cache：只读本地缓存（页面加载用）；refresh：允许起浏览器抓取（用户点「获取价位」用）
+    mode: str = "cache"
 
 
 @router.post("/lookup")
@@ -35,5 +37,8 @@ async def lookup_market_price(payload: MarketPriceRequest) -> dict:
         {"key": item.key, "query": item.query.strip(), "brand": (item.brand or "").strip()}
         for item in items
     ]
-    results = await lookup_market_prices(entries, force=payload.force)
+    allow_fetch = payload.force or payload.mode == "refresh"
+    results = await lookup_market_prices(
+        entries, force=payload.force, allow_fetch=allow_fetch
+    )
     return {"results": results}

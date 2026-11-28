@@ -1,6 +1,7 @@
 import { computed, reactive, ref } from 'vue'
 import {
   lookupMarketPrices,
+  type MarketPriceMode,
   type MarketPriceQuery,
   type MarketPriceResult,
 } from '@/api/marketPrice'
@@ -14,6 +15,8 @@ const SERVICE_WORDS = [
   '换购', '回收', '批发', '定制', '代购', '加盟', '培训', '课程', '咨询', '师傅',
   '贴膜', '刷机',
 ]
+
+type QueueEntry = MarketPriceQuery & { mode: MarketPriceMode }
 
 function looksLikeService(text: string): boolean {
   const head = text.slice(0, 40)
@@ -32,8 +35,9 @@ function readShowXianyuPrice(): boolean {
 
 const showXianyuPrice = ref(readShowXianyuPrice())
 const prices = reactive<Record<string, MarketPriceResult>>({})
-const queue: MarketPriceQuery[] = []
+const queue: QueueEntry[] = []
 const requested = new Set<string>()
+const refreshingKeys = new Set<string>()
 const running = ref(false)
 
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -48,11 +52,24 @@ function scheduleFlush(delay = 200) {
 
 async function flush() {
   if (running.value) return
-  const batch = queue.splice(0, BATCH_SIZE)
+  const first = queue[0]
+  if (!first) return
+  const mode = first.mode
+  const batch: QueueEntry[] = []
+  for (let i = 0; i < queue.length && batch.length < BATCH_SIZE; ) {
+    const entry = queue[i]
+    if (!entry) break
+    if (entry.mode !== mode) {
+      i += 1
+      continue
+    }
+    batch.push(entry)
+    queue.splice(i, 1)
+  }
   if (batch.length === 0) return
   running.value = true
   try {
-    const result = await lookupMarketPrices(batch)
+    const result = await lookupMarketPrices(batch, { mode })
     Object.entries(result).forEach(([key, value]) => {
       prices[key] = value
     })
@@ -61,12 +78,14 @@ async function flush() {
       prices[entry.key] = { error: 'lookup-failed' }
     })
   } finally {
+    batch.forEach((entry) => refreshingKeys.delete(entry.key))
     running.value = false
     if (queue.length > 0) scheduleFlush(150)
   }
 }
 
 export function useMarketPrice() {
+  /** 页面加载：只读后端缓存，不触发任何抓取 */
   function enqueue(items: MarketPriceQuery[]) {
     let queued = false
     items.forEach((item) => {
@@ -79,14 +98,47 @@ export function useMarketPrice() {
         prices[key] = { skipped: 'service' }
         return
       }
-      queue.push({ key, query, brand: (item.brand || '').trim() })
+      queue.push({ key, query, brand: (item.brand || '').trim(), mode: 'cache' })
       queued = true
     })
     if (queued) scheduleFlush()
   }
 
+  /** 用户主动点「获取价位」：允许起浏览器，抓完写缓存 */
+  function refresh(items: MarketPriceQuery[]) {
+    let queued = false
+    items.forEach((item) => {
+      const key = String(item.key || '').trim()
+      const query = String(item.query || '').trim()
+      if (!key || query.length < 2) return
+      if (refreshingKeys.has(key)) return
+      if (looksLikeService(query)) {
+        prices[key] = { skipped: 'service' }
+        return
+      }
+      refreshingKeys.add(key)
+      requested.add(key)
+      const previous = prices[key]
+      if (!previous || typeof previous.recent_price !== 'number') {
+        prices[key] = { pending: true }
+      }
+      queue.push({ key, query, brand: (item.brand || '').trim(), mode: 'refresh' })
+      queued = true
+    })
+    if (queued) scheduleFlush(0)
+  }
+
+  function refreshOne(item: MarketPriceQuery) {
+    refresh([item])
+  }
+
   function priceFor(key: string): MarketPriceResult | undefined {
     return prices[String(key || '')]
+  }
+
+  function isRefreshing(key?: string): boolean {
+    if (key) return refreshingKeys.has(String(key))
+    return refreshingKeys.size > 0
   }
 
   function setShowXianyuPrice(value: boolean) {
@@ -100,6 +152,7 @@ export function useMarketPrice() {
 
   function reset() {
     requested.clear()
+    refreshingKeys.clear()
     queue.splice(0, queue.length)
     Object.keys(prices).forEach((key) => {
       delete prices[key]
@@ -110,6 +163,9 @@ export function useMarketPrice() {
     prices,
     priceFor,
     enqueue,
+    refresh,
+    refreshOne,
+    isRefreshing,
     reset,
     isLoading: computed(() => running.value || queue.length > 0),
     showXianyuPrice: computed(() => showXianyuPrice.value),

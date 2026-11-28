@@ -201,6 +201,11 @@ const zhCN = {
       noTrend: '暂无可绘制的趋势数据',
     },
     toggleXianyuPrice: '显示闲鱼价位',
+    market: {
+      refresh: '获取站外价位',
+      refreshing: '正在获取站外价位…',
+      refreshingHint: '会打开后台浏览器逐个查询什么值得买，完成后写入本地缓存。',
+    },
     card: {
       curated: '精选',
       strongRecommend: '强烈推荐',
@@ -215,6 +220,11 @@ const zhCN = {
       xianyuHistoricalLow: '闲鱼历史低位',
       marketRecent: '最近价位',
       marketLow: '历史低价',
+      marketNoMatch: '未找到同款',
+      marketPending: '未获取',
+      marketFetch: '获取',
+      marketFetching: '获取中…',
+      marketDateUnknown: '日期未知',
       anonymous: '匿名',
       detail: '详情',
       hidden: '已屏蔽',

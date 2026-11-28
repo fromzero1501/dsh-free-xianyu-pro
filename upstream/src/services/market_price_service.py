@@ -92,7 +92,7 @@ def _write_cache(data: Dict[str, Any]) -> None:
 
 
 def _cache_key(query: str, brand: str) -> str:
-    return f"v3|{(brand or '').strip().lower()}|{(query or '').strip().lower()}"
+    return f"v5|{(brand or '').strip().lower()}|{(query or '').strip().lower()}"
 
 
 def _parse_body(body: str) -> Dict[str, Any]:
@@ -115,33 +115,29 @@ def _parse_body(body: str) -> Dict[str, Any]:
     return {"price": price, "date": date, "platform": platform}
 
 
-_CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]+")
-
-
-def _tail_token(query: str) -> str:
-    """取查询里最后一段中文（通常就是品类名，如「水阻划船机」）。"""
-    runs = _CJK_RUN_RE.findall(query or "")
-    if not runs:
-        return ""
-    run = runs[-1]
-    return run if len(run) <= 6 else run[-4:]
+# 型号串：M30 / R5L / 12400 / Pro-max 这类字母数字组合才够识别同款
+_MODEL_RE = re.compile(r"[a-z0-9]{3,}")
 
 
 def _pick_samples(
     samples: List[Dict[str, Any]], brand: str, query: str
 ) -> tuple[List[Dict[str, Any]], str]:
-    """按品牌优先、品类词次之的顺序筛样本；都没有就退回全部，避免一条都拿不到。"""
-    if brand:
-        hit = [s for s in samples if brand.lower() in str(s.get("title") or "").lower()]
+    """只认两种能证明「同款」的证据：品牌名、型号串。
+
+    都匹配不到就返回 loose（= 搜到的东西和这件商品对不上，不给价）。
+    品类词（划船机／水阻划船机）只是类目，靠它匹配会把别家品牌的价格当成同款，
+    用户看到的「明明搜不到却显示价格」就是这么来的，所以不再用品类词兜底。
+    """
+    brand_key = (brand or "").strip().lower()
+    if len(brand_key) >= 2:
+        hit = [s for s in samples if brand_key in str(s.get("title") or "").lower()]
         if hit:
             return hit, "brand"
-    token = _tail_token(query)
-    for candidate in (token, token[-3:] if len(token) > 3 else ""):
-        if not candidate:
-            continue
-        hit = [s for s in samples if candidate in str(s.get("title") or "")]
+    model_tokens = sorted(set(_MODEL_RE.findall((query or "").lower())), key=len, reverse=True)
+    for token in model_tokens:
+        hit = [s for s in samples if token in str(s.get("title") or "").lower()]
         if hit:
-            return hit, "keyword"
+            return hit, "model"
     return samples, "loose"
 
 
@@ -214,6 +210,17 @@ def _fetch_sync(queries: Iterable[Dict[str, str]]) -> Dict[str, Dict[str, Any]]:
                     continue
                 samples.append({"title": title, "href": card.get("href") or "", **parsed})
             picked, matched_by = _pick_samples(samples, brand, query)
+            if matched_by == "loose":
+                # 一条都没对上品牌/品类词时，页面上的价格其实来自别的商品，宁可显示「未找到同款」也不误导
+                results[key] = {
+                    "skipped": "no-match",
+                    "samples": [],
+                    "query": query,
+                    "brand": brand,
+                    "matched_by": "loose",
+                    "updated_at": int(time.time()),
+                }
+                continue
             summary = _summarize(picked)
             summary["query"] = query
             summary["brand"] = brand
@@ -241,8 +248,13 @@ def _lookup_uncached(entries: List[Dict[str, str]]) -> Dict[str, Dict[str, Any]]
     return _fetch_sync(entries)
 
 
-def get_market_prices(entries: List[Dict[str, str]], *, force: bool = False) -> Dict[str, Dict[str, Any]]:
-    """同步版：命中缓存直接回，未命中才起浏览器。"""
+def get_market_prices(
+    entries: List[Dict[str, str]],
+    *,
+    force: bool = False,
+    allow_fetch: bool = True,
+) -> Dict[str, Dict[str, Any]]:
+    """同步版：命中缓存直接回；未命中且允许抓取时才起浏览器。"""
     cache = _read_cache()
     now = int(time.time())
     out: Dict[str, Dict[str, Any]] = {}
@@ -262,6 +274,14 @@ def get_market_prices(entries: List[Dict[str, str]], *, force: bool = False) -> 
         ):
             out[key] = {**cached, "cached": True}
             continue
+        if not allow_fetch:
+            # 页面加载只读缓存：抓过就先把上次的结果摆出来（标 stale），没抓过才显示「未获取」，
+            # 绝不在打开页面时后台起浏览器
+            if isinstance(cached, dict):
+                out[key] = {**cached, "cached": True, "stale": True}
+            else:
+                out[key] = {"pending": True, "samples": [], "cached": False}
+            continue
         pending.append({**entry, "_cache_key": cache_key})
     if pending:
         fetched = _lookup_uncached([{k: v for k, v in e.items() if k != "_cache_key"} for e in pending])
@@ -280,7 +300,9 @@ def get_market_prices(entries: List[Dict[str, str]], *, force: bool = False) -> 
 
 
 async def lookup_market_prices(
-    entries: List[Dict[str, str]], *, force: bool = False
+    entries: List[Dict[str, str]], *, force: bool = False, allow_fetch: bool = True
 ) -> Dict[str, Dict[str, Any]]:
     """异步入口：把同步 Playwright 放到线程池，避免阻塞事件循环。"""
-    return await asyncio.to_thread(get_market_prices, entries, force=force)
+    return await asyncio.to_thread(
+        get_market_prices, entries, force=force, allow_fetch=allow_fetch
+    )

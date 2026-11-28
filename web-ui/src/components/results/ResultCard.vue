@@ -23,7 +23,7 @@ const emit = defineEmits<{
   (e: 'toggle-block', item: ResultItem): void
 }>()
 const { t } = useI18n()
-const { priceFor, showXianyuPrice } = useMarketPrice()
+const { priceFor, showXianyuPrice, refreshOne, isRefreshing } = useMarketPrice()
 
 const info = props.item.商品信息
 const seller = props.item.卖家信息
@@ -61,6 +61,18 @@ const titleFallback = computed(() => {
   return first.slice(0, 40)
 })
 const marketPrice = computed(() => priceFor(info.商品ID))
+// ok：有匹配样本；no-match：搜到但一条都不是同款；pending：本地还没抓过；service：服务类帖子不查；none：没有查询词
+const marketState = computed<'ok' | 'no-match' | 'pending' | 'service' | 'none'>(() => {
+  const value = marketPrice.value
+  if (!value) return 'none'
+  if (value.skipped === 'no-match') return 'no-match'
+  if (value.skipped) return 'service'
+  if (typeof value.recent_price === 'number' || typeof value.low_price === 'number') return 'ok'
+  if (value.pending) return 'pending'
+  return 'none'
+})
+const marketQuery = computed(() => String(ai?.product_name || props.item.搜索关键字 || '').trim())
+const marketFetching = computed(() => isRefreshing(info.商品ID))
 const marketRecent = computed(() => {
   const value = marketPrice.value?.recent_price
   return typeof value === 'number' ? `¥${value}` : '—'
@@ -76,9 +88,22 @@ function formatMarketDate(value?: string): string {
   return match ? `20${match[1]}-${match[2]}-${match[3]}` : raw
 }
 
-const marketRecentDate = computed(() => formatMarketDate(marketPrice.value?.recent_date))
-const marketLowDate = computed(() => formatMarketDate(marketPrice.value?.low_date))
-const marketHidden = computed(() => Boolean(marketPrice.value?.skipped))
+const marketRecentDate = computed(
+  () => formatMarketDate(marketPrice.value?.recent_date) || t('results.card.marketDateUnknown'),
+)
+const marketLowDate = computed(
+  () => formatMarketDate(marketPrice.value?.low_date) || t('results.card.marketDateUnknown'),
+)
+
+function handleFetchMarket() {
+  if (marketFetching.value) return
+  refreshOne({
+    key: String(info.商品ID || ''),
+    query: marketQuery.value,
+    brand: String(ai?.product_brand || '').trim(),
+  })
+}
+const marketHidden = computed(() => marketState.value === 'service' || marketState.value === 'none')
 
 const expanded = ref(false)
 const introExpanded = ref(false)
@@ -211,23 +236,42 @@ const introExpanded = ref(false)
         </div>
       </div>
 
-      <!-- 市场价位（什么值得买前 5 个商品） -->
+      <!-- 市场价位（什么值得买前 5 个商品；只在有同款样本时给数） -->
       <div v-if="!marketHidden" class="mt-3 grid grid-cols-2 gap-3">
         <div class="bg-indigo-50/60 p-2.5 rounded-xl border border-indigo-100/70">
           <div class="flex items-center gap-1.5 text-[10px] font-medium text-indigo-400 mb-1">
             <Store class="w-3 h-3" /> {{ t('results.card.marketRecent') }}
           </div>
-          <div class="text-sm font-bold text-indigo-700">{{ marketRecent }}</div>
-          <div v-if="marketRecentDate" class="text-[10px] text-indigo-400 mt-0.5">{{ marketRecentDate }}</div>
+          <template v-if="marketState === 'ok'">
+            <div class="text-sm font-bold text-indigo-700">{{ marketRecent }}</div>
+            <div class="text-[10px] text-indigo-400 mt-0.5">{{ marketRecentDate }}</div>
+          </template>
+          <div v-else class="text-xs text-indigo-400">
+            {{ marketState === 'pending' ? t('results.card.marketPending') : t('results.card.marketNoMatch') }}
+          </div>
         </div>
         <div class="bg-indigo-50/60 p-2.5 rounded-xl border border-indigo-100/70">
           <div class="flex items-center gap-1.5 text-[10px] font-medium text-indigo-400 mb-1">
             <TrendingDown class="w-3 h-3" /> {{ t('results.card.marketLow') }}
           </div>
-          <div class="text-sm font-bold text-indigo-700">{{ marketLow }}</div>
-          <div v-if="marketLowDate" class="text-[10px] text-indigo-400 mt-0.5">{{ marketLowDate }}</div>
+          <template v-if="marketState === 'ok'">
+            <div class="text-sm font-bold text-indigo-700">{{ marketLow }}</div>
+            <div class="text-[10px] text-indigo-400 mt-0.5">{{ marketLowDate }}</div>
+          </template>
+          <div v-else class="text-xs text-indigo-400">
+            {{ marketState === 'pending' ? t('results.card.marketPending') : t('results.card.marketNoMatch') }}
+          </div>
         </div>
       </div>
+      <button
+        v-if="!marketHidden && marketState !== 'ok'"
+        type="button"
+        class="mt-1.5 text-[10px] font-bold uppercase text-indigo-500 hover:text-indigo-700 disabled:opacity-50"
+        :disabled="marketFetching"
+        @click="handleFetchMarket"
+      >
+        {{ marketFetching ? t('results.card.marketFetching') : t('results.card.marketFetch') }}
+      </button>
     </CardContent>
 
     <CardFooter class="px-4 py-3 bg-slate-50/30 border-t border-slate-100/60 flex items-center justify-between text-[10px]">
