@@ -21,7 +21,6 @@ from urllib.parse import quote
 from src.services.title_relevance import SERVICE_WORDS
 
 CACHE_FILE = Path("data") / "market_price_cache.json"
-CACHE_TTL_SECONDS = 6 * 3600
 MAX_QUERIES_PER_CALL = 5
 MAX_SAMPLES = 5
 NAV_TIMEOUT_MS = 45000
@@ -256,7 +255,6 @@ def get_market_prices(
 ) -> Dict[str, Dict[str, Any]]:
     """同步版：命中缓存直接回；未命中且允许抓取时才起浏览器。"""
     cache = _read_cache()
-    now = int(time.time())
     out: Dict[str, Dict[str, Any]] = {}
     pending: List[Dict[str, str]] = []
     for entry in entries[:MAX_QUERIES_PER_CALL]:
@@ -267,18 +265,15 @@ def get_market_prices(
             continue
         cache_key = _cache_key(entry.get("query", ""), entry.get("brand", ""))
         cached = cache.get(cache_key)
-        if (
-            not force
-            and isinstance(cached, dict)
-            and now - int(cached.get("updated_at") or 0) < CACHE_TTL_SECONDS
-        ):
+        # 抓过的结果永存：只有显式刷新（force 或 mode=refresh，即点「获取站外价位」）才重新抓
+        if not force and isinstance(cached, dict):
             out[key] = {**cached, "cached": True}
             continue
         if not allow_fetch:
-            # 页面加载只读缓存：抓过就先把上次的结果摆出来（标 stale），没抓过才显示「未获取」，
+            # 页面加载只读缓存：抓过就把上次的结果摆出来，没抓过才显示「未获取」，
             # 绝不在打开页面时后台起浏览器
             if isinstance(cached, dict):
-                out[key] = {**cached, "cached": True, "stale": True}
+                out[key] = {**cached, "cached": True}
             else:
                 out[key] = {"pending": True, "samples": [], "cached": False}
             continue
