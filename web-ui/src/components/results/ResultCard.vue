@@ -63,6 +63,15 @@ const marketLow = computed(() => {
   return typeof value === 'number' ? `¥${value}` : '—'
 })
 
+function formatMarketDate(value?: string): string {
+  const raw = String(value || '').trim()
+  const match = /^(\d{2})-(\d{2})-(\d{2})$/.exec(raw)
+  return match ? `20${match[1]}-${match[2]}-${match[3]}` : raw
+}
+
+const marketRecentDate = computed(() => formatMarketDate(marketPrice.value?.recent_date))
+const marketLowDate = computed(() => formatMarketDate(marketPrice.value?.low_date))
+
 const expanded = ref(false)
 const introExpanded = ref(false)
 </script>
@@ -201,12 +210,14 @@ const introExpanded = ref(false)
             <Store class="w-3 h-3" /> {{ t('results.card.marketRecent') }}
           </div>
           <div class="text-sm font-bold text-indigo-700">{{ marketRecent }}</div>
+          <div v-if="marketRecentDate" class="text-[10px] text-indigo-400 mt-0.5">{{ marketRecentDate }}</div>
         </div>
         <div class="bg-indigo-50/60 p-2.5 rounded-xl border border-indigo-100/70">
           <div class="flex items-center gap-1.5 text-[10px] font-medium text-indigo-400 mb-1">
             <TrendingDown class="w-3 h-3" /> {{ t('results.card.marketLow') }}
           </div>
           <div class="text-sm font-bold text-indigo-700">{{ marketLow }}</div>
+          <div v-if="marketLowDate" class="text-[10px] text-indigo-400 mt-0.5">{{ marketLowDate }}</div>
         </div>
       </div>
     </CardContent>

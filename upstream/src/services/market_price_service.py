@@ -4,7 +4,8 @@
 
 用途：给结果卡片提供「最近价位 / 历史低价」两个市场口径数值。
 取数方式：真实有头 Edge（腾讯 WAF 只放真浏览器指纹），一次启动取多条查询，取前 5 个商品卡片。
-口径：标题含品牌字才采纳；按发布/更新日期倒序，最新一条的价格 = 最近价位；采样里最低价 = 历史低价。
+口径：标题含品牌字才采纳；严格按页面「综合排序」取前 5 个商品（和用户自己打开该搜索页看到的一致，
+    第一条的价格 = 最近价位），这 5 条里最低价 = 历史低价。
 """
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ MAX_SAMPLES = 5
 NAV_TIMEOUT_MS = 45000
 RESULT_WAIT_MS = 15000
 
-_PRICE_RE = re.compile(r"[¥￥]\s*([0-9]+(?:\.[0-9]+)?)")
+_PRICE_RE = re.compile(r"[¥￥]\s*([0-9]+(?:\s*\.\s*[0-9]+)?)")
 _DATE_RE = re.compile(r"\b(\d{2})-(\d{2})-(\d{2})\b")
 _PLATFORM_HINTS = ("京东", "天猫", "淘宝", "拼多多", "苏宁", "唯品会", "亚马逊", "考拉", "抖音", "网易严选", "小米有品")
 
@@ -71,7 +72,7 @@ def _write_cache(data: Dict[str, Any]) -> None:
 
 
 def _cache_key(query: str, brand: str) -> str:
-    return f"{(brand or '').strip().lower()}|{(query or '').strip().lower()}"
+    return f"v2|{(brand or '').strip().lower()}|{(query or '').strip().lower()}"
 
 
 def _parse_body(body: str) -> Dict[str, Any]:
@@ -79,7 +80,7 @@ def _parse_body(body: str) -> Dict[str, Any]:
     match = _PRICE_RE.search(body or "")
     if match:
         try:
-            price = float(match.group(1))
+            price = float(re.sub(r"\s+", "", match.group(1)))
         except ValueError:
             price = None
     date = ""
@@ -95,17 +96,16 @@ def _parse_body(body: str) -> Dict[str, Any]:
 
 
 def _summarize(samples: List[Dict[str, Any]]) -> Dict[str, Any]:
-    dated = [item for item in samples if item.get("date")]
-    dated.sort(key=lambda item: item["date"], reverse=True)
-    ordered = dated + [item for item in samples if not item.get("date")]
-    picked = ordered[:MAX_SAMPLES]
-    prices = [item["price"] for item in picked if isinstance(item.get("price"), (int, float))]
-    recent_price = picked[0]["price"] if picked and isinstance(picked[0].get("price"), (int, float)) else None
-    low_price = min(prices) if prices else None
+    # 严格沿用页面顺序（什么值得买的「综合排序」），和用户自己打开搜索页看到的前 5 条一致
+    picked = samples[:MAX_SAMPLES]
+    priced = [item for item in picked if isinstance(item.get("price"), (int, float))]
+    recent = priced[0] if priced else None
+    cheapest = min(priced, key=lambda item: item["price"]) if priced else None
     return {
-        "recent_price": recent_price,
-        "low_price": low_price,
-        "recent_date": picked[0]["date"] if picked else "",
+        "recent_price": recent["price"] if recent else None,
+        "recent_date": (recent.get("date") or "") if recent else "",
+        "low_price": cheapest["price"] if cheapest else None,
+        "low_date": (cheapest.get("date") or "") if cheapest else "",
         "samples": picked,
     }
 

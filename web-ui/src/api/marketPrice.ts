@@ -14,6 +14,7 @@ export interface MarketPriceResult {
   recent_price?: number | null
   low_price?: number | null
   recent_date?: string
+  low_date?: string
   samples?: MarketPriceSample[]
   updated_at?: number
   cached?: boolean
