@@ -10,7 +10,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import Badge from '@/components/ui/badge/Badge.vue'
-import { ExternalLink, TrendingUp, TrendingDown, Info, User, Clock, CheckCircle2, XCircle, AlertCircle, EyeOff, Eye, Store } from 'lucide-vue-next'
+import { ExternalLink, TrendingUp, TrendingDown, Info, User, Clock, CheckCircle2, XCircle, AlertCircle, EyeOff, Eye, Store, Heart } from 'lucide-vue-next'
 import { formatDateTime } from '@/i18n'
 import { useMarketPrice } from '@/composables/useMarketPrice'
 
@@ -21,6 +21,7 @@ interface Props {
 const props = defineProps<Props>()
 const emit = defineEmits<{
   (e: 'toggle-block', item: ResultItem): void
+  (e: 'toggle-favorite', item: ResultItem): void
 }>()
 const { t } = useI18n()
 const { priceFor, showXianyuPrice, refreshOne, isRefreshing } = useMarketPrice()
@@ -105,12 +106,16 @@ function handleFetchMarket() {
 }
 const marketHidden = computed(() => marketState.value === 'service' || marketState.value === 'none')
 
+const isFavorite = computed(() => props.item._favorite === true)
 const expanded = ref(false)
 const introExpanded = ref(false)
 </script>
 
 <template>
-  <Card class="group flex flex-col h-full border-none shadow-glass hover:shadow-card-hover transition-all duration-300 rounded-2xl overflow-hidden bg-white/80 backdrop-blur-sm" :class="{ 'opacity-50': isHidden }">
+  <Card
+    class="group flex flex-col h-full border-none shadow-glass hover:shadow-card-hover transition-all duration-300 rounded-2xl overflow-hidden bg-white/80 backdrop-blur-sm"
+    :class="{ 'opacity-50': isHidden, 'ring-2 ring-rose-400/80 bg-rose-50/70 shadow-rose-100': isFavorite && !isHidden }"
+  >
     <!-- Image Header -->
     <div class="relative aspect-[4/3] overflow-hidden">
       <div class="absolute inset-0 bg-slate-200 animate-pulse" v-if="!imageUrl"></div>
@@ -135,6 +140,18 @@ const introExpanded = ref(false)
         </Badge>
       </div>
       <div class="absolute top-3 right-3 flex gap-1.5">
+        <button
+          type="button"
+          @click.stop="emit('toggle-favorite', props.item)"
+          :aria-label="isFavorite ? t('results.card.unfavorite') : t('results.card.favorite')"
+          :aria-pressed="isFavorite"
+          class="flex rounded-full p-1.5 backdrop-blur-md border shadow-sm transition-colors"
+          :class="isFavorite
+            ? 'bg-rose-500/90 text-white border-rose-300/70 hover:bg-rose-600/90'
+            : 'bg-white/30 text-white border-white/40 hover:bg-white/50'"
+        >
+          <Heart class="w-4 h-4" :class="{ 'fill-current': isFavorite }" />
+        </button>
         <button
           v-if="canToggleBlock"
           type="button"

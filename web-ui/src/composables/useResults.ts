@@ -35,6 +35,7 @@ export function useResults() {
       ai_recommended_only: false,
       keyword_recommended_only: false,
       include_hidden: false,
+      favorite_only: false,
       sort_by: 'crawl_time',
       sort_order: 'desc',
     }
@@ -233,6 +234,20 @@ export function useResults() {
     }
   }
 
+  async function toggleItemFavorite(item: ResultItem) {
+    if (!selectedFile.value) return
+    const itemId = item.商品信息?.商品ID
+    if (!itemId) return
+    const next = !item._favorite
+    item._favorite = next
+    try {
+      await resultsApi.updateItemFavorite(selectedFile.value, itemId, next)
+    } catch (e) {
+      item._favorite = !next
+      if (e instanceof Error) error.value = e
+    }
+  }
+
   async function saveBlacklistRules(keywords: string[]) {
     if (!selectedFile.value) return
     isSavingBlacklist.value = true
@@ -307,6 +322,7 @@ export function useResults() {
     exportSelectedResults,
     deleteSelectedFile,
     toggleItemBlock,
+    toggleItemFavorite,
     blacklistKeywords,
     isSavingBlacklist,
     saveBlacklistRules,

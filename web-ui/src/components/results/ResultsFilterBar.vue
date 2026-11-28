@@ -25,6 +25,7 @@ interface Props {
   aiRecommendedOnly: boolean
   keywordRecommendedOnly: boolean
   includeHidden: boolean
+  favoriteOnly: boolean
   sortBy: 'crawl_time' | 'publish_time' | 'price' | 'keyword_hit_count'
   sortOrder: 'asc' | 'desc'
   isLoading: boolean
@@ -68,6 +69,7 @@ const emit = defineEmits<{
   (e: 'update:aiRecommendedOnly', value: boolean): void
   (e: 'update:keywordRecommendedOnly', value: boolean): void
   (e: 'update:includeHidden', value: boolean): void
+  (e: 'update:favoriteOnly', value: boolean): void
   (e: 'update:sortBy', value: 'crawl_time' | 'publish_time' | 'price' | 'keyword_hit_count'): void
   (e: 'update:sortOrder', value: 'asc' | 'desc'): void
   (e: 'refresh'): void
@@ -105,7 +107,7 @@ function handleToggleKeywordRecommended(value: boolean) {
               {{ selectedLabel }}
             </span>
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent :body-lock="false">
             <SelectItem v-for="option in options" :key="option.value" :value="option.value">
               {{ option.label }}
             </SelectItem>
@@ -122,7 +124,7 @@ function handleToggleKeywordRecommended(value: boolean) {
           <SelectTrigger class="w-full">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent :body-lock="false">
             <SelectItem value="crawl_time">{{ t('results.filters.sortByCrawlTime') }}</SelectItem>
             <SelectItem value="publish_time">{{ t('results.filters.sortByPublishTime') }}</SelectItem>
             <SelectItem value="price">{{ t('results.filters.sortByPrice') }}</SelectItem>
@@ -140,7 +142,7 @@ function handleToggleKeywordRecommended(value: boolean) {
           <SelectTrigger class="w-full">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent :body-lock="false">
             <SelectItem value="desc">{{ t('results.filters.desc') }}</SelectItem>
             <SelectItem value="asc">{{ t('results.filters.asc') }}</SelectItem>
           </SelectContent>
@@ -175,6 +177,15 @@ function handleToggleKeywordRecommended(value: boolean) {
             @update:modelValue="(value) => emit('update:includeHidden', value === true)"
           />
           <Label for="include-hidden" class="cursor-pointer">{{ t('results.filters.includeHidden') }}</Label>
+        </div>
+
+        <div class="flex items-center space-x-2">
+          <Checkbox
+            id="favorite-only"
+            :model-value="props.favoriteOnly"
+            @update:modelValue="(value) => emit('update:favoriteOnly', value === true)"
+          />
+          <Label for="favorite-only" class="cursor-pointer">{{ t('results.filters.favoriteOnly') }}</Label>
         </div>
       </div>
 

@@ -6,6 +6,7 @@ export interface GetResultContentParams {
   ai_recommended_only?: boolean;
   keyword_recommended_only?: boolean;
   include_hidden?: boolean;
+  favorite_only?: boolean;
   sort_by?: 'crawl_time' | 'publish_time' | 'price' | 'keyword_hit_count';
   sort_order?: 'asc' | 'desc';
   page?: number;
@@ -70,5 +71,17 @@ export async function updateItemStatus(filename: string, itemId: string, status:
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ status }),
+  })
+}
+
+export async function updateItemFavorite(
+  filename: string,
+  itemId: string,
+  favorite: boolean
+): Promise<{ message: string; favorite: boolean }> {
+  return await http(`/api/results/${filename}/items/${itemId}/favorite`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ favorite }),
   })
 }

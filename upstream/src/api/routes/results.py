@@ -24,6 +24,7 @@ from src.services.result_storage_service import (
     query_result_records,
     result_file_exists,
     save_result_blacklist_keywords,
+    update_item_favorite,
     update_item_status,
 )
 
@@ -88,6 +89,7 @@ async def get_result_file_content(
     ai_recommended_only: bool = Query(False),
     keyword_recommended_only: bool = Query(False),
     include_hidden: bool = Query(False),
+    favorite_only: bool = Query(False),
     sort_by: str = Query("crawl_time"),
     sort_order: str = Query("desc"),
 ):
@@ -109,6 +111,7 @@ async def get_result_file_content(
             page=page,
             limit=limit,
             include_hidden=include_hidden,
+            favorite_only=favorite_only,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -144,6 +147,7 @@ async def export_result_file_content(
     ai_recommended_only: bool = Query(False),
     keyword_recommended_only: bool = Query(False),
     include_hidden: bool = Query(False),
+    favorite_only: bool = Query(False),
     sort_by: str = Query("crawl_time"),
     sort_order: str = Query("desc"),
 ):
@@ -161,6 +165,7 @@ async def export_result_file_content(
             sort_by=sort_by,
             sort_order=sort_order,
             include_hidden=include_hidden,
+            favorite_only=favorite_only,
         )
         csv_text = build_results_csv(
             enrich_records_with_price_insight(results, filename)
@@ -191,6 +196,10 @@ class BlacklistRulesRequest(BaseModel):
     keywords: list[str]
 
 
+class FavoriteRequest(BaseModel):
+    favorite: bool
+
+
 @router.patch("/{filename}/items/{item_id}/status")
 async def patch_item_status(filename: str, item_id: str, body: UpdateStatusRequest):
     """更新指定商品的状态（active/hidden/expired）"""
@@ -202,6 +211,19 @@ async def patch_item_status(filename: str, item_id: str, body: UpdateStatusReque
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"message": "状态已更新", "status": body.status.value}
+
+
+@router.patch("/{filename}/items/{item_id}/favorite")
+async def patch_item_favorite(filename: str, item_id: str, body: FavoriteRequest):
+    """收藏或取消收藏指定商品"""
+    try:
+        validate_result_filename(filename)
+        updated = await update_item_favorite(filename, item_id, body.favorite)
+        if not updated:
+            raise HTTPException(status_code=404, detail="商品未找到")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"message": "已收藏" if body.favorite else "已取消收藏", "favorite": body.favorite}
 
 
 @router.get("/{filename}/blacklist-rules")

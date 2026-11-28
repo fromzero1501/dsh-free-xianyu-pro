@@ -1,0 +1,1 @@
+import{d as o,c as t,C as r,f as n,I as c,J as l,o as p}from"./index-0yk-TR0Z.js";const f=o({__name:"CardDescription",props:{class:{}},setup(s){const e=s;return(a,m)=>(p(),t("p",{class:r(n(c)("text-sm text-muted-foreground",e.class))},[l(a.$slots,"default")],2))}});export{f as _};

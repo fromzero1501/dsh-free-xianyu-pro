@@ -33,6 +33,7 @@ const {
   exportSelectedResults,
   deleteSelectedFile,
   toggleItemBlock,
+  toggleItemFavorite,
   blacklistKeywords,
   isSavingBlacklist,
   saveBlacklistRules,
@@ -207,6 +208,7 @@ async function handleSaveBlacklistRules() {
       v-model:aiRecommendedOnly="filters.ai_recommended_only"
       v-model:keywordRecommendedOnly="filters.keyword_recommended_only"
       v-model:includeHidden="filters.include_hidden"
+      v-model:favoriteOnly="filters.favorite_only"
       v-model:sortBy="filters.sort_by"
       v-model:sortOrder="filters.sort_order"
       :is-loading="isLoading"
@@ -218,7 +220,7 @@ async function handleSaveBlacklistRules() {
 
     <ResultsInsightsPanel :insights="insights" :selected-task-label="selectedTaskLabel" />
 
-    <ResultsGrid :results="results" :is-loading="isLoading" @toggle-block="toggleItemBlock" />
+    <ResultsGrid :results="results" :is-loading="isLoading" @toggle-block="toggleItemBlock" @toggle-favorite="toggleItemFavorite" />
 
     <Dialog v-model:open="isDeleteDialogOpen">
       <DialogContent class="sm:max-w-[420px]">

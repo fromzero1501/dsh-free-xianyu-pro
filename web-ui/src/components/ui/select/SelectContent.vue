@@ -15,10 +15,12 @@ defineOptions({
   inheritAttrs: false,
 })
 
+// bodyLock 默认关闭：下拉打开时给 body 加 overflow:hidden + 滚动条补偿会让整页抖动
 const props = withDefaults(
   defineProps<SelectContentProps & { class?: HTMLAttributes["class"] }>(),
   {
     position: "popper",
+    bodyLock: false,
   },
 )
 const emits = defineEmits<SelectContentEmits>()

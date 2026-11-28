@@ -40,10 +40,14 @@ def _fallback_unique_key(record: dict, item: dict) -> str:
     return f"hash:{digest}"
 
 
-def _parse_raw_record(raw_json: str, *, status: str | None = None) -> dict:
+def _parse_raw_record(
+    raw_json: str, *, status: str | None = None, favorite: int | None = None
+) -> dict:
     record = json.loads(raw_json)
     if status is not None:
         record["_status"] = status
+    if favorite is not None:
+        record["_favorite"] = bool(favorite)
     return record
 
 
@@ -52,6 +56,7 @@ def _build_query_conditions(
     filename: str,
     ai_recommended_only: bool,
     keyword_recommended_only: bool,
+    favorite_only: bool = False,
 ) -> tuple[str, list]:
     conditions = ["result_filename = ?"]
     params: list = [filename]
@@ -63,6 +68,8 @@ def _build_query_conditions(
         conditions.append("is_recommended = 1")
         conditions.append("analysis_source = ?")
         params.append("keyword")
+    if favorite_only:
+        conditions.append("is_favorite = 1")
     return " AND ".join(conditions), params
 
 
@@ -120,16 +127,18 @@ def _load_filtered_records_from_conn(
     sort_by: str,
     sort_order: str,
     include_hidden: bool,
+    favorite_only: bool = False,
 ) -> list[dict]:
     where_clause, params = _build_query_conditions(
         filename=filename,
         ai_recommended_only=ai_recommended_only,
         keyword_recommended_only=keyword_recommended_only,
+        favorite_only=favorite_only,
     )
     order_clause = _sort_expression(sort_by, sort_order)
     rows = conn.execute(
         f"""
-        SELECT raw_json, status
+        SELECT raw_json, status, is_favorite
         FROM result_items
         WHERE {where_clause}
         ORDER BY {order_clause}
@@ -140,7 +149,9 @@ def _load_filtered_records_from_conn(
 
     records: list[dict] = []
     for row in rows:
-        record = _parse_raw_record(str(row["raw_json"]), status=row["status"])
+        record = _parse_raw_record(
+            str(row["raw_json"]), status=row["status"], favorite=row["is_favorite"]
+        )
         decorated = _decorate_record_visibility(record, row["status"], blacklist_keywords)
         if include_hidden or _is_record_visible(decorated):
             records.append(decorated)
@@ -263,6 +274,7 @@ async def query_result_records(
     page: int,
     limit: int,
     include_hidden: bool = False,
+    favorite_only: bool = False,
 ) -> tuple[int, list[dict]]:
     return await asyncio.to_thread(
         _query_result_records_sync,
@@ -274,6 +286,7 @@ async def query_result_records(
         page,
         limit,
         include_hidden,
+        favorite_only,
     )
 
 
@@ -286,6 +299,7 @@ def _query_result_records_sync(
     page: int,
     limit: int,
     include_hidden: bool,
+    favorite_only: bool = False,
 ) -> tuple[int, list[dict]]:
     bootstrap_sqlite_storage()
     offset = max(page - 1, 0) * limit
@@ -298,6 +312,7 @@ def _query_result_records_sync(
             sort_by=sort_by,
             sort_order=sort_order,
             include_hidden=include_hidden,
+            favorite_only=favorite_only,
         )
     total = len(records)
     return total, records[offset: offset + limit]
@@ -311,6 +326,7 @@ async def load_all_result_records(
     sort_by: str,
     sort_order: str,
     include_hidden: bool = False,
+    favorite_only: bool = False,
 ) -> list[dict]:
     return await asyncio.to_thread(
         _load_all_result_records_sync,
@@ -320,6 +336,7 @@ async def load_all_result_records(
         sort_by,
         sort_order,
         include_hidden,
+        favorite_only,
     )
 
 
@@ -330,6 +347,7 @@ def _load_all_result_records_sync(
     sort_by: str,
     sort_order: str,
     include_hidden: bool,
+    favorite_only: bool = False,
 ) -> list[dict]:
     bootstrap_sqlite_storage()
     with sqlite_connection() as conn:
@@ -341,6 +359,7 @@ def _load_all_result_records_sync(
             sort_by=sort_by,
             sort_order=sort_order,
             include_hidden=include_hidden,
+            favorite_only=favorite_only,
         )
 
 
@@ -415,6 +434,21 @@ def _update_item_status_sync(filename: str, item_id: str, status: str) -> bool:
         cursor = conn.execute(
             "UPDATE result_items SET status = ? WHERE result_filename = ? AND item_id = ?",
             (status, filename, item_id),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+async def update_item_favorite(filename: str, item_id: str, favorite: bool) -> bool:
+    return await asyncio.to_thread(_update_item_favorite_sync, filename, item_id, favorite)
+
+
+def _update_item_favorite_sync(filename: str, item_id: str, favorite: bool) -> bool:
+    bootstrap_sqlite_storage()
+    with sqlite_connection() as conn:
+        cursor = conn.execute(
+            "UPDATE result_items SET is_favorite = ? WHERE result_filename = ? AND item_id = ?",
+            (1 if favorite else 0, filename, item_id),
         )
         conn.commit()
         return cursor.rowcount > 0
