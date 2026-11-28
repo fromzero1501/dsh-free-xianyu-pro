@@ -51,11 +51,16 @@ watch(
   (items) => {
     if (!Array.isArray(items) || items.length === 0) return
     enqueueMarketPrices(
-      items.map((item) => ({
-        key: item.商品信息.商品ID,
-        query: String(item.ai_analysis?.product_name || item.商品信息.商品标题 || '').slice(0, 40),
-        brand: String(item.ai_analysis?.product_brand || ''),
-      })),
+      items.map((item) => {
+        const aiName = String(item.ai_analysis?.product_name || '').trim()
+        // 有 AI 商品名就用它比价；没有就退回任务关键词（闲鱼原始长标题搜出来的都是杂货）
+        const query = aiName || String(item.搜索关键字 || '').trim()
+        return {
+          key: item.商品信息.商品ID,
+          query: query.slice(0, 40),
+          brand: String(item.ai_analysis?.product_brand || ''),
+        }
+      }),
     )
   },
   { immediate: true },

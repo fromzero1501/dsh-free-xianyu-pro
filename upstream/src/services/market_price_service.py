@@ -92,7 +92,7 @@ def _write_cache(data: Dict[str, Any]) -> None:
 
 
 def _cache_key(query: str, brand: str) -> str:
-    return f"v2|{(brand or '').strip().lower()}|{(query or '').strip().lower()}"
+    return f"v3|{(brand or '').strip().lower()}|{(query or '').strip().lower()}"
 
 
 def _parse_body(body: str) -> Dict[str, Any]:
@@ -113,6 +113,36 @@ def _parse_body(body: str) -> Dict[str, Any]:
             platform = hint
             break
     return {"price": price, "date": date, "platform": platform}
+
+
+_CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]+")
+
+
+def _tail_token(query: str) -> str:
+    """取查询里最后一段中文（通常就是品类名，如「水阻划船机」）。"""
+    runs = _CJK_RUN_RE.findall(query or "")
+    if not runs:
+        return ""
+    run = runs[-1]
+    return run if len(run) <= 6 else run[-4:]
+
+
+def _pick_samples(
+    samples: List[Dict[str, Any]], brand: str, query: str
+) -> tuple[List[Dict[str, Any]], str]:
+    """按品牌优先、品类词次之的顺序筛样本；都没有就退回全部，避免一条都拿不到。"""
+    if brand:
+        hit = [s for s in samples if brand.lower() in str(s.get("title") or "").lower()]
+        if hit:
+            return hit, "brand"
+    token = _tail_token(query)
+    for candidate in (token, token[-3:] if len(token) > 3 else ""):
+        if not candidate:
+            continue
+        hit = [s for s in samples if candidate in str(s.get("title") or "")]
+        if hit:
+            return hit, "keyword"
+    return samples, "loose"
 
 
 def _summarize(samples: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -179,15 +209,15 @@ def _fetch_sync(queries: Iterable[Dict[str, str]]) -> Dict[str, Dict[str, Any]]:
                 title = str(card.get("title") or "").strip()
                 if not title:
                     continue
-                if brand and brand not in title:
-                    continue
                 parsed = _parse_body(str(card.get("body") or ""))
                 if parsed["price"] is None:
                     continue
                 samples.append({"title": title, "href": card.get("href") or "", **parsed})
-            summary = _summarize(samples)
+            picked, matched_by = _pick_samples(samples, brand, query)
+            summary = _summarize(picked)
             summary["query"] = query
             summary["brand"] = brand
+            summary["matched_by"] = matched_by
             summary["updated_at"] = int(time.time())
             results[key] = summary
         context.close()

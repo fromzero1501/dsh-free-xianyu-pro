@@ -52,7 +52,14 @@ const hiddenLabel = computed(() => {
 })
 
 const aiName = computed(() => String(ai?.product_name || '').trim())
-const aiIntro = computed(() => String(ai?.product_intro || '').trim())
+// 卡片介绍直接用闲鱼原文（标题与卖家描述在抓取时是连成一整段的「商品标题」）
+const originalDesc = computed(() => String(info.商品标题 || '').trim())
+// 没有 AI 短名时，用原文的第一句做标题，避免标题与介绍整段重复
+const titleFallback = computed(() => {
+  const raw = originalDesc.value
+  const first = raw.split(/[。！？\n]/)[0] || raw
+  return first.slice(0, 40)
+})
 const marketPrice = computed(() => priceFor(info.商品ID))
 const marketRecent = computed(() => {
   const value = marketPrice.value?.recent_price
@@ -129,21 +136,21 @@ const introExpanded = ref(false)
       <!-- AI 提炼的商品名在价格上方 -->
       <CardTitle class="text-base font-semibold text-slate-800 line-clamp-2 leading-snug">
         <a :href="info.商品链接" target="_blank" rel="noopener noreferrer" class="hover:text-primary transition-colors">
-          {{ aiName || info.商品标题 }}
+          {{ aiName || titleFallback }}
         </a>
       </CardTitle>
       <div class="flex items-baseline gap-1 mt-2">
         <span class="text-2xl font-bold text-rose-600 tracking-tight">{{ info.当前售价 }}</span>
         <span v-if="info['商品原价']" class="text-xs text-slate-400 line-through mb-1">{{ info['商品原价'] }}</span>
       </div>
-      <!-- 商品介绍在价格下方 -->
+      <!-- 商品介绍（闲鱼原描述）在价格下方 -->
       <p
-        v-if="aiIntro"
-        class="mt-1.5 text-xs leading-relaxed text-slate-500"
+        v-if="originalDesc"
+        class="mt-1.5 text-xs leading-relaxed text-slate-500 whitespace-pre-line cursor-pointer"
         :class="{ 'line-clamp-2': !introExpanded }"
         @click="introExpanded = !introExpanded"
       >
-        {{ aiIntro }}
+        {{ originalDesc }}
       </p>
     </CardHeader>
 

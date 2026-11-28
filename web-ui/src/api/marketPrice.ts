@@ -16,6 +16,7 @@ export interface MarketPriceResult {
   recent_date?: string
   low_date?: string
   samples?: MarketPriceSample[]
+  matched_by?: 'brand' | 'keyword' | 'loose'
   updated_at?: number
   cached?: boolean
   error?: string
