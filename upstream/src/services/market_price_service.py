@@ -14,6 +14,7 @@ import json
 import os
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import quote
@@ -28,6 +29,8 @@ RESULT_WAIT_MS = 15000
 
 _PRICE_RE = re.compile(r"[¥￥]\s*([0-9]+(?:\s*\.\s*[0-9]+)?)")
 _DATE_RE = re.compile(r"\b(\d{2})-(\d{2})-(\d{2})\b")
+# 什么值得买对今年内的好价只印「月-日」（如 11-26），跨年的才印「年-月-日」（如 23-10-23）
+_DATE_RE_SHORT = re.compile(r"\b(\d{2})-(\d{2})\b")
 _PLATFORM_HINTS = ("京东", "天猫", "淘宝", "拼多多", "苏宁", "唯品会", "亚马逊", "考拉", "抖音", "网易严选", "小米有品")
 
 _INIT_SCRIPT = "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
@@ -91,7 +94,7 @@ def _write_cache(data: Dict[str, Any]) -> None:
 
 
 def _cache_key(query: str, brand: str) -> str:
-    return f"v5|{(brand or '').strip().lower()}|{(query or '').strip().lower()}"
+    return f"v6|{(brand or '').strip().lower()}|{(query or '').strip().lower()}"
 
 
 def _parse_body(body: str) -> Dict[str, Any]:
@@ -106,6 +109,14 @@ def _parse_body(body: str) -> Dict[str, Any]:
     date_match = _DATE_RE.search(body or "")
     if date_match:
         date = "-".join(date_match.groups())
+    else:
+        short = _DATE_RE_SHORT.search(body or "")
+        if short:
+            month, day = short.groups()
+            today = datetime.now()
+            # 只印月日的是今年内的好价；月份比当前月大说明是去年同期的记录
+            year = today.year if int(month) <= today.month else today.year - 1
+            date = f"{year % 100:02d}-{month}-{day}"
     platform = ""
     for hint in _PLATFORM_HINTS:
         if hint in (body or ""):
